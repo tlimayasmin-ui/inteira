@@ -3,7 +3,7 @@
 
 // Identifica o app para o Google. É público, não é senha.
 // A "chave secreta do cliente" nunca deve ser colocada aqui.
-const ID_CLIENTE_GOOGLE = '';
+const ID_CLIENTE_GOOGLE = '444782010177-krl01r9u6jr170tqhltv1d9a1i4a65mr.apps.googleusercontent.com';
 
 // Permissão mínima: o app só enxerga os arquivos que ele mesmo criar no Drive.
 const PERMISSAO_GOOGLE = 'https://www.googleapis.com/auth/drive.file';
