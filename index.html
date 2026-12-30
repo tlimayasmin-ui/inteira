@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Inteira</title>
+<meta name="description" content="Sua rotina e as áreas da sua vida num lugar só.">
+<meta name="theme-color" content="#FBFAF8">
+
+<!-- Ícone e nome na tela de início -->
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="icones/icone.svg">
+<link rel="apple-touch-icon" href="icones/icone-180.png">
+<meta name="apple-mobile-web-app-title" content="Inteira">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="conteudo"></main>
+<nav id="menu" aria-label="Menu" hidden></nav>
+<div id="aviso" role="status" aria-live="polite"></div>
+<noscript>O Inteira precisa do JavaScript ligado para funcionar.</noscript>
+
+<!-- A ordem importa: app.js liga tudo e fica por último -->
+<script src="dados.js"></script>
+<script src="google.js"></script>
+<script src="hoje.js"></script>
+<script src="configuracoes.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

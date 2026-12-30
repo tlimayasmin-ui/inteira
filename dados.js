@@ -1,0 +1,348 @@
+// dados.js: guarda e lê as informações, cuida das datas e do backup.
+// Nenhum dado pessoal fica escrito aqui: tudo é cadastrado dentro do app.
+
+const CHAVE_DADOS = 'inteira-dados';
+const CHAVE_ULTIMO_BACKUP = 'inteira-ultimo-backup';
+const VERSAO_DADOS = 1;
+
+// Áreas do menu. "Hoje" aparece sempre e por isso não está nesta lista.
+const AREAS_MENU = ['agenda', 'financas', 'treino', 'saude', 'estudos'];
+
+// Áreas que um compromisso pode ter (definem a cor).
+const AREAS_COMPROMISSO = {
+  pessoal: 'Pessoal',
+  espiritualidade: 'Espiritualidade',
+  saude: 'Saúde',
+  treino: 'Treino',
+  estudos: 'Estudos',
+  financas: 'Finanças',
+  hobbies: 'Hobbies'
+};
+
+const REPETICOES = {
+  nao: 'Não se repete',
+  semanal: 'Toda semana',
+  quinzenal: 'A cada 15 dias',
+  bimestral: 'A cada 2 meses'
+};
+
+/* ---------- Datas ---------- */
+// Dentro do app a data é um texto "2027-01-18". Na tela, dd/mm/aaaa.
+
+const DIAS_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho',
+  'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+function doisDigitos(n) {
+  return String(n).padStart(2, '0');
+}
+
+function dataParaTexto(d) {
+  return d.getFullYear() + '-' + doisDigitos(d.getMonth() + 1) + '-' + doisDigitos(d.getDate());
+}
+
+function hoje() {
+  return dataParaTexto(new Date());
+}
+
+// Número do dia, para contar a distância entre datas sem erro de horário.
+function numeroDoDia(data) {
+  const [ano, mes, dia] = data.split('-').map(Number);
+  return Math.round(Date.UTC(ano, mes - 1, dia) / 86400000);
+}
+
+function somarDias(data, quantos) {
+  return new Date((numeroDoDia(data) + quantos) * 86400000).toISOString().slice(0, 10);
+}
+
+function diaDaSemana(data) {
+  return new Date(numeroDoDia(data) * 86400000).getUTCDay();
+}
+
+// A semana começa na segunda.
+function inicioDaSemana(data) {
+  return somarDias(data, -((diaDaSemana(data) + 6) % 7));
+}
+
+function dataCurta(data) {
+  return data.split('-').reverse().join('/');
+}
+
+function dataPorExtenso(data) {
+  const [, mes, dia] = data.split('-').map(Number);
+  return DIAS_SEMANA[diaDaSemana(data)] + ', ' + dia + ' de ' + MESES[mes - 1];
+}
+
+// "08:30" vira "8h30" e "11:00" vira "11h".
+function horaCurta(hora) {
+  const [h, m] = hora.split(':');
+  return Number(h) + 'h' + (m === '00' ? '' : m);
+}
+
+/* ---------- Guardar e ler ---------- */
+
+function ehTexto(v) { return typeof v === 'string'; }
+function ehData(v) {
+  return ehTexto(v) && /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+    !Number.isNaN(Date.parse(v)) && somarDias(v, 0) === v;
+}
+function ehHoraOuVazio(v) { return v === '' || (ehTexto(v) && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)); }
+function ehSimNao(v) { return typeof v === 'boolean'; }
+function ehDiaSemana(v) { return Number.isInteger(v) && v >= 0 && v <= 6; }
+
+// O formato de cada tipo de registro. Serve para recusar um backup estragado.
+const FORMATOS = {
+  configuracoes: {
+    valor: () => true // conferido em configuracaoValida
+  },
+  itensManha: { nome: ehTexto, ordem: Number.isFinite },
+  compromissos: {
+    tipo: v => v === 'trabalho' || v === 'compromisso',
+    titulo: ehTexto,
+    area: ehTexto,
+    inicio: ehHoraOuVazio,
+    fim: ehHoraOuVazio,
+    repete: v => Object.keys(REPETICOES).includes(v),
+    diasSemana: v => Array.isArray(v) && v.every(ehDiaSemana),
+    data: ehData,
+    preparoTexto: ehTexto,
+    preparoDias: v => Number.isInteger(v) && v >= 0 && v <= 30
+  },
+  lembretes: {
+    texto: ehTexto,
+    data: v => v === '' || ehData(v),
+    feito: ehSimNao,
+    feitoEm: v => v === '' || ehData(v)
+  },
+  focos: { semana: ehData, posicao: Number.isInteger, texto: ehTexto, feito: ehSimNao },
+  // Marcas de um dia: item da manhã feito, humor, compromisso pulado...
+  marcas: { tipo: ehTexto, data: ehData, valor: v => ehSimNao(v) || Number.isInteger(v) || v === null }
+};
+
+function configuracaoValida(id, valor) {
+  if (id === 'nome') return ehTexto(valor);
+  if (id === 'areas') return Array.isArray(valor) && valor.every(a => AREAS_MENU.includes(a));
+  if (id === 'diaMedida') return valor === null || ehDiaSemana(valor);
+  if (id === 'boasVindas') return ehSimNao(valor);
+  return false;
+}
+
+function registroValido(colecao, r) {
+  if (!r || typeof r !== 'object' || !ehTexto(r.id) || !r.id) return false;
+  if (!ehTexto(r.criadoEm) || Number.isNaN(Date.parse(r.criadoEm))) return false;
+  if (!ehTexto(r.atualizadoEm) || Number.isNaN(Date.parse(r.atualizadoEm))) return false;
+  if (!ehSimNao(r.excluido)) return false;
+  if (colecao === 'configuracoes') return configuracaoValida(r.id, r.valor);
+  return Object.entries(FORMATOS[colecao]).every(([campo, confere]) => confere(r[campo]));
+}
+
+function dadosVazios() {
+  const vazio = { app: 'inteira', versao: VERSAO_DADOS };
+  Object.keys(FORMATOS).forEach(c => { vazio[c] = []; });
+  return vazio;
+}
+
+let dados = dadosVazios();
+
+// Devolve uma mensagem se algo deu errado, ou texto vazio se deu certo.
+function carregarDados() {
+  let texto = null;
+  try {
+    texto = localStorage.getItem(CHAVE_DADOS);
+  } catch (erro) {
+    return 'Este navegador não está deixando guardar dados. O que você anotar pode se perder.';
+  }
+  dados = dadosVazios();
+  if (!texto) return '';
+  try {
+    const lido = JSON.parse(texto);
+    Object.keys(FORMATOS).forEach(c => { if (Array.isArray(lido[c])) dados[c] = lido[c]; });
+    return '';
+  } catch (erro) {
+    // Não joga fora: guarda uma cópia do que não deu para ler.
+    try { localStorage.setItem(CHAVE_DADOS + '-com-erro-' + Date.now(), texto); } catch (e) { /* sem espaço */ }
+    return 'Não consegui ler os dados deste aparelho. Guardei uma cópia. Se tiver um backup, importe em Configurações.';
+  }
+}
+
+function gravarDados() {
+  try {
+    localStorage.setItem(CHAVE_DADOS, JSON.stringify(dados));
+    return true;
+  } catch (erro) {
+    mostrarAviso('Não consegui salvar neste aparelho. Exporte um backup em Configurações.');
+    return false;
+  }
+}
+
+function criarId() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+}
+
+function buscar(colecao, id) {
+  return dados[colecao].find(r => r.id === id && !r.excluido);
+}
+
+function listar(colecao) {
+  return dados[colecao].filter(r => !r.excluido);
+}
+
+// Cria um registro novo ou atualiza o que já tem o mesmo id.
+function salvarRegistro(colecao, campos) {
+  const agora = new Date().toISOString();
+  let registro = campos.id && dados[colecao].find(r => r.id === campos.id);
+  if (!registro) {
+    registro = { id: campos.id || criarId(), criadoEm: agora };
+    dados[colecao].push(registro);
+  }
+  Object.assign(registro, campos, { id: registro.id, atualizadoEm: agora, excluido: false });
+  gravarDados();
+  return registro;
+}
+
+// Excluir só marca como excluído, para a sincronização não trazer de volta.
+function marcarExcluido(colecao, id, excluido) {
+  const registro = dados[colecao].find(r => r.id === id);
+  if (!registro) return;
+  registro.excluido = excluido;
+  registro.atualizadoEm = new Date().toISOString();
+  gravarDados();
+}
+
+/* ---------- Configurações ---------- */
+
+function lerConfig(id, padrao) {
+  const registro = buscar('configuracoes', id);
+  return registro ? registro.valor : padrao;
+}
+
+function salvarConfig(id, valor) {
+  salvarRegistro('configuracoes', { id, valor });
+}
+
+function areasAtivas() {
+  return lerConfig('areas', AREAS_MENU);
+}
+
+/* ---------- Marcas do dia ---------- */
+// O id é montado com tipo + dia + item. Assim, a mesma marca feita
+// em dois aparelhos continua sendo uma só.
+
+function idDaMarca(tipo, data, item) {
+  return [tipo, data, item || ''].join(':');
+}
+
+function lerMarca(tipo, data, item) {
+  return buscar('marcas', idDaMarca(tipo, data, item));
+}
+
+function salvarMarca(tipo, data, item, valor) {
+  salvarRegistro('marcas', { id: idDaMarca(tipo, data, item), tipo, data, valor });
+}
+
+function estaMarcado(tipo, data, item) {
+  const marca = lerMarca(tipo, data, item);
+  return Boolean(marca && marca.valor);
+}
+
+/* ---------- Compromissos ---------- */
+
+function ocorreEm(c, data) {
+  if (data < c.data) return false;
+  if (c.repete === 'nao') return data === c.data;
+  if (c.repete === 'semanal') return c.diasSemana.includes(diaDaSemana(data));
+  if (c.repete === 'quinzenal') return (numeroDoDia(data) - numeroDoDia(c.data)) % 14 === 0;
+  // A cada 2 meses, no mesmo dia. Se o mês for mais curto, vale o último dia.
+  const [ano, mes, dia] = data.split('-').map(Number);
+  const [ano0, mes0, dia0] = c.data.split('-').map(Number);
+  const meses = (ano - ano0) * 12 + (mes - mes0);
+  const ultimoDia = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+  return meses % 2 === 0 && dia === Math.min(dia0, ultimoDia);
+}
+
+function foiPulado(c, data) {
+  return estaMarcado('pular', data, c.id);
+}
+
+function compromissosDoDia(data) {
+  return listar('compromissos')
+    .filter(c => ocorreEm(c, data))
+    .sort((a, b) => a.inicio.localeCompare(b.inicio));
+}
+
+// Tarefas de preparo que já devem aparecer: do dia escolhido até o compromisso.
+function preparosPara(data) {
+  const lista = [];
+  listar('compromissos').filter(c => c.preparoTexto).forEach(c => {
+    for (let i = 0; i <= c.preparoDias; i++) {
+      const dia = somarDias(data, i);
+      if (!ocorreEm(c, dia) || foiPulado(c, dia)) continue;
+      const marca = lerMarca('preparo', dia, c.id);
+      const feito = Boolean(marca && marca.valor);
+      // Se já foi feito em outro dia, olha o próximo compromisso.
+      if (feito && dataParaTexto(new Date(marca.atualizadoEm)) !== data) continue;
+      lista.push({ compromisso: c, dia, feito });
+      break;
+    }
+  });
+  return lista;
+}
+
+/* ---------- Backup ---------- */
+
+function textoDoBackup() {
+  return JSON.stringify({ ...dados, exportadoEm: new Date().toISOString() }, null, 2);
+}
+
+// Lê o texto do arquivo. Devolve { erro } ou { colecoes, total, ignorados, exportadoEm }.
+function lerBackup(texto) {
+  let lido;
+  try { lido = JSON.parse(texto); } catch (erro) { lido = null; }
+  if (!lido || typeof lido !== 'object' || lido.app !== 'inteira') {
+    return { erro: 'Este arquivo não é um backup do Inteira.' };
+  }
+  if (lido.versao > VERSAO_DADOS) {
+    return { erro: 'Este backup é de uma versão mais nova do app. Atualize o app e tente de novo.' };
+  }
+  const agora = new Date().toISOString();
+  const colecoes = {};
+  let total = 0;
+  let ignorados = 0;
+  Object.keys(FORMATOS).forEach(c => {
+    const todos = Array.isArray(lido[c]) ? lido[c] : [];
+    colecoes[c] = todos.filter(r => registroValido(c, r));
+    ignorados += todos.length - colecoes[c].length;
+    total += colecoes[c].filter(r => !r.excluido).length;
+    colecoes[c].forEach(r => {
+      // Usa sempre o mesmo formato de data e não aceita data no futuro.
+      r.atualizadoEm = new Date(r.atualizadoEm).toISOString();
+      if (r.atualizadoEm > agora) r.atualizadoEm = agora;
+    });
+  });
+  const data = ehTexto(lido.exportadoEm) && !Number.isNaN(Date.parse(lido.exportadoEm))
+    ? dataCurta(dataParaTexto(new Date(lido.exportadoEm))) : '';
+  return { colecoes, total, ignorados, exportadoEm: data };
+}
+
+// Junta o backup com o que já existe. No mesmo item, vale a alteração mais recente.
+function juntarBackup(colecoes) {
+  const antes = JSON.stringify(dados);
+  let mudancas = 0;
+  Object.keys(FORMATOS).forEach(c => {
+    const porId = new Map(dados[c].map(r => [r.id, r]));
+    colecoes[c].forEach(r => {
+      const atual = porId.get(r.id);
+      if (!atual || r.atualizadoEm > atual.atualizadoEm) {
+        porId.set(r.id, r);
+        mudancas++;
+      }
+    });
+    dados[c] = [...porId.values()];
+  });
+  if (!gravarDados()) {
+    dados = JSON.parse(antes);
+    return -1;
+  }
+  return mudancas;
+}

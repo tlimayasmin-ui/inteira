@@ -1,0 +1,246 @@
+// configuracoes.js: boas-vindas, configurações e backup.
+
+/* ---------- Boas-vindas ---------- */
+
+function telaBoasVindas(passo) {
+  const terminar = destino => {
+    salvarConfig('boasVindas', true);
+    irPara(destino || 'hoje', destino ? 'config-manha' : '');
+  };
+  const pular = botao('Pular', 'link', () => terminar());
+  const pontos = criar('div', { classe: 'pontos', role: 'img', 'aria-label': 'Passo ' + passo + ' de 3' },
+    [1, 2, 3].map(n => criar('i', { classe: n === passo ? 'ativo' : '' })));
+  const montar = (...partes) => [criar('section', { classe: 'cartao boas-vindas' }, pontos, partes)];
+  const seguir = n => mostrarPartes(telaBoasVindas(n));
+
+  if (passo === 1) {
+    const nome = criar('input', { type: 'text', maxlength: 40, autocomplete: 'given-name', value: lerConfig('nome', '') });
+    return montar(
+      criar('img', { src: 'icones/icone-192.png', alt: '', width: 84, height: 84 }),
+      criar('h1', { texto: 'Que bom ter você aqui', tabindex: '-1' }),
+      criar('p', { texto: 'O Inteira junta a sua rotina e as áreas da sua vida num lugar só. Tudo fica guardado neste aparelho.' }),
+      criar('form', { aoEnviar: () => {
+        if (nome.value.trim()) salvarConfig('nome', nome.value.trim());
+        seguir(2);
+      } }, campo('Como podemos chamar você?', nome), botao('Continuar', 'principal')),
+      botao('Já tenho um backup', 'suave', () => importarBackup(() => terminar())),
+      pular);
+  }
+  if (passo === 2) {
+    const caixas = caixasDeAreas();
+    return montar(
+      criar('h1', { texto: 'O que você quer cuidar por aqui?', tabindex: '-1' }),
+      criar('p', { texto: 'Escolha o que aparece no menu. Dá para mudar quando quiser.' }),
+      criar('div', {}, caixas.linhas),
+      botao('Continuar', 'principal', () => { salvarConfig('areas', caixas.escolhidas()); seguir(3); }),
+      pular);
+  }
+  return montar(
+    criar('h1', { texto: 'Tudo pronto', tabindex: '-1' }),
+    criar('p', { texto: 'Se quiser, comece pela sua manhã: os pequenos passos que você faz ao acordar. Um ou dois já bastam.' }),
+    botao('Montar minha manhã', 'principal', () => terminar('configuracoes')),
+    botao('Ir para o Hoje', 'suave', () => terminar()));
+}
+
+function caixasDeAreas(aoMudar) {
+  const ativas = areasAtivas();
+  const caixas = AREAS_MENU.map(a => ({ a, linha: linhaMarcar(NOMES_AREAS[a], ativas.includes(a),
+    () => aoMudar && aoMudar(), null, 'sem-risco') }));
+  return {
+    linhas: caixas.map(c => c.linha),
+    escolhidas: () => caixas.filter(c => c.linha.querySelector('input').checked).map(c => c.a)
+  };
+}
+
+/* ---------- Tela de configurações ---------- */
+
+function telaConfiguracoes() {
+  return [
+    criar('header', { classe: 'cabecalho' },
+      botaoIcone('voltar', 'Voltar para o Hoje', () => irPara('hoje')),
+      criar('div', { classe: 'cresce' }, criar('h1', { texto: 'Configurações', tabindex: '-1' }))),
+    criar('div', { classe: 'colunas' },
+      criar('div', { classe: 'coluna' }, configVoce(), configManha(), configMedida()),
+      criar('div', { classe: 'coluna' },
+        configCompromissos('trabalho'), configCompromissos('compromisso'), configBackup(), configGoogle(), configApagar()))
+  ];
+}
+
+function configVoce() {
+  const nome = criar('input', { type: 'text', maxlength: 40, value: lerConfig('nome', ''), autocomplete: 'given-name' });
+  nome.addEventListener('change', () => { salvarConfig('nome', nome.value.trim()); mostrarAviso('Nome salvo'); });
+  const caixas = caixasDeAreas(() => {
+    salvarConfig('areas', caixas.escolhidas());
+    desenharMenu();
+  });
+  return cartao('Você', null, campo('Seu nome', nome),
+    criar('h3', { texto: 'O que aparece no menu' }),
+    criar('p', { classe: 'detalhe', texto: 'Esconder uma área não apaga o que está nela.' }), caixas.linhas);
+}
+
+function configManha() {
+  const itens = itensDaManha();
+  const novo = criar('input', { type: 'text', maxlength: 120, placeholder: 'Ex.: tomar água',
+    'aria-label': 'Novo item da manhã', autocomplete: 'off' });
+  const trocar = (i, j) => {
+    // Troca de lugar e renumera os que mudaram.
+    const ordem = itens.slice();
+    [ordem[i], ordem[j]] = [ordem[j], ordem[i]];
+    ordem.forEach((item, n) => { if (item.ordem !== n) salvarRegistro('itensManha', { id: item.id, ordem: n }); });
+    desenhar();
+  };
+  const c = cartao('Minha manhã', null,
+    itens.length ? itens.map((item, i) => criar('div', { classe: 'linha-lista' },
+      criar('button', { type: 'button', classe: 'texto-lista', texto: item.nome,
+        'aria-label': 'Editar: ' + item.nome, aoClicar: () => formularioItemManha(item) }),
+      i > 0 ? botaoIcone('subir', 'Subir: ' + item.nome, () => trocar(i, i - 1)) : null,
+      i < itens.length - 1 ? botaoIcone('descer', 'Descer: ' + item.nome, () => trocar(i, i + 1)) : null))
+      : vazio('Nada por aqui ainda. Escreva o primeiro passo da sua manhã.'),
+    criar('form', { classe: 'adicionar', aoEnviar: () => {
+      if (!novo.value.trim()) return;
+      salvarRegistro('itensManha', { nome: novo.value.trim(), ordem: itens.length ? itens[itens.length - 1].ordem + 1 : 0 });
+      desenhar();
+      document.querySelector('#config-manha form input').focus();
+    } }, novo, botao('Adicionar', 'suave')));
+  c.id = 'config-manha';
+  return c;
+}
+
+function formularioItemManha(item) {
+  const nome = criar('input', { type: 'text', maxlength: 120, value: item.nome, autocomplete: 'off' });
+  abrirFormulario({
+    titulo: 'Editar item da manhã',
+    campos: [campo('Nome', nome)],
+    salvar: () => {
+      if (!nome.value.trim()) return 'Escreva o nome do item.';
+      salvarRegistro('itensManha', { id: item.id, nome: nome.value.trim() });
+      return '';
+    },
+    excluir: () => excluirComDesfazer('itensManha', item.id, 'Item excluído')
+  });
+}
+
+function configMedida() {
+  if (!areasAtivas().includes('treino')) return null;
+  const opcoes = { '': 'Não quero aviso' };
+  const atual = lerConfig('diaMedida', null);
+  const dia = lista(opcoes, '');
+  [1, 2, 3, 4, 5, 6, 0].forEach(d => dia.append(criar('option', { value: d, texto: DIAS_SEMANA[d] })));
+  dia.value = atual === null ? '' : String(atual);
+  dia.addEventListener('change', () => {
+    salvarConfig('diaMedida', dia.value === '' ? null : Number(dia.value));
+    mostrarAviso('Salvo');
+  });
+  return cartao('Dia de medida', null, campo('Avisar na parte da manhã, toda semana', dia));
+}
+
+function configCompromissos(tipo) {
+  const trabalho = tipo === 'trabalho';
+  // Compromisso único que já passou sai da lista, mas não é apagado.
+  const itens = listar('compromissos')
+    .filter(c => c.tipo === tipo && (c.repete !== 'nao' || c.data >= hoje()))
+    .sort((a, b) => a.inicio.localeCompare(b.inicio));
+  return cartao(trabalho ? 'Blocos de trabalho' : 'Compromissos',
+    botaoMais(trabalho ? 'Novo bloco de trabalho' : 'Novo compromisso', () => formularioCompromisso(null, tipo)),
+    itens.length ? itens.map(c => criar('div', { classe: 'linha-lista' },
+      criar('i', { classe: 'bolinha cor-' + (trabalho ? 'trabalho' : corDaArea(c.area)) }),
+      criar('button', { type: 'button', classe: 'texto-lista', aoClicar: () => formularioCompromisso(c, tipo) },
+        criar('span', { texto: trabalho ? 'Trabalho' : c.titulo }),
+        criar('span', { classe: 'detalhe', texto: resumoDoCompromisso(c) }))))
+      : vazio(trabalho ? 'Nada por aqui ainda. No Hoje, o trabalho aparece só como um bloco fechado.' : 'Nada por aqui ainda.'));
+}
+
+/* ---------- Backup ---------- */
+
+function lerUltimoBackup() {
+  try { return localStorage.getItem(CHAVE_ULTIMO_BACKUP); } catch (erro) { return null; }
+}
+
+function configBackup() {
+  const ultimo = lerUltimoBackup();
+  return cartao('Backup', null,
+    criar('p', { texto: 'Seus dados ficam só neste aparelho. Guarde uma cópia de vez em quando, num lugar seguro: o arquivo pode ser lido por quem o abrir.' }),
+    criar('p', { classe: 'detalhe', texto: ultimo ? 'Último backup: ' + dataCurta(ultimo) : 'Você ainda não fez backup.' }),
+    botao('Exportar backup', 'principal', exportarBackup),
+    botao('Importar backup', 'suave', () => importarBackup(desenhar)));
+}
+
+async function exportarBackup() {
+  const arquivo = new File([textoDoBackup()], 'inteira-backup-' + hoje() + '.json', { type: 'application/json' });
+  // No iPad e no iPhone, abre a janela de compartilhar (Salvar em Arquivos).
+  const aparelhoApple = /iPad|iPhone/.test(navigator.userAgent) ||
+    (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1);
+  let compartilhado = false;
+  if (aparelhoApple && navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+    try {
+      await navigator.share({ files: [arquivo] });
+      compartilhado = true;
+    } catch (erro) {
+      if (erro.name === 'AbortError') return; // a pessoa desistiu
+    }
+  }
+  if (!compartilhado) {
+    const endereco = URL.createObjectURL(arquivo);
+    const link = criar('a', { href: endereco, download: arquivo.name });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(endereco), 60000);
+  }
+  try { localStorage.setItem(CHAVE_ULTIMO_BACKUP, hoje()); } catch (erro) { /* só a data do backup */ }
+  mostrarAviso('Backup exportado');
+  if (telaAtual() === 'configuracoes') desenhar();
+}
+
+function importarBackup(aoTerminar) {
+  const seletor = criar('input', { type: 'file', accept: '.json,application/json', hidden: true });
+  document.body.append(seletor);
+  seletor.addEventListener('cancel', () => seletor.remove());
+  seletor.addEventListener('change', async () => {
+    const arquivo = seletor.files[0];
+    seletor.remove();
+    if (!arquivo) return;
+    let backup;
+    try { backup = lerBackup(await arquivo.text()); } catch (erro) { backup = { erro: 'Não consegui abrir este arquivo.' }; }
+    if (backup.erro) {
+      mostrarAviso(backup.erro);
+      return;
+    }
+    const janela = abrirJanela('Importar este backup?',
+      criar('p', { texto: (backup.exportadoEm ? 'Feito em ' + backup.exportadoEm + ', com ' : 'Tem ') +
+        backup.total + (backup.total === 1 ? ' registro.' : ' registros.') }),
+      criar('p', { texto: 'Ele será somado ao que já está aqui. Se o mesmo item existir nos dois, fica a versão mais recente.' }),
+      backup.ignorados ? criar('p', { classe: 'erro', texto: backup.ignorados + ' com problema não serão importados.' }) : null,
+      botao('Importar', 'principal', () => {
+        const mudancas = juntarBackup(backup.colecoes);
+        janela.close();
+        if (mudancas < 0) return; // o aviso de erro já apareceu
+        aoTerminar();
+        mostrarAviso(mudancas ? 'Backup importado' : 'Tudo deste backup já estava aqui');
+      }),
+      botao('Cancelar', 'link', () => janela.close()));
+  });
+  seletor.click();
+}
+
+function configApagar() {
+  return cartao('Começar do zero', null,
+    criar('p', { classe: 'detalhe', texto: 'Apaga tudo o que está no app neste aparelho.' }),
+    botao('Apagar tudo', 'perigo', () => {
+      const janela = abrirJanela('Apagar tudo deste aparelho?',
+        criar('p', { texto: 'Não dá para desfazer. Se quiser guardar seus dados, exporte um backup antes.' }),
+        botao('Exportar backup', 'suave', exportarBackup),
+        botao('Apagar tudo', 'perigo', () => {
+          try {
+            Object.keys(localStorage).filter(k => k.startsWith('inteira-')).forEach(k => localStorage.removeItem(k));
+          } catch (erro) {
+            mostrarAviso('Não consegui apagar.');
+            return;
+          }
+          janela.close();
+          carregarDados();
+          irPara('hoje');
+        }),
+        botao('Cancelar', 'link', () => janela.close()));
+    }));
+}
