@@ -131,8 +131,9 @@ function valorDaParcela(centavos, parcelas, numero) {
   return numero === parcelas ? centavos - base * (parcelas - 1) : base;
 }
 
+// Parcela o que foi no cartão e o que outra pessoa pagou por mim.
 function mesesDoMovimento(m) {
-  if (m.forma !== 'cartao' || m.tipo !== 'gasto') return [mesDe(m.data)];
+  if (m.tipo !== 'gasto' || (m.forma !== 'cartao' && m.pagou !== 'pessoa')) return [mesDe(m.data)];
   const primeiro = m.primeiroMes || mesDe(m.data);
   return Array.from({ length: m.parcelas }, (_, i) => somarMeses(primeiro, i));
 }
@@ -140,14 +141,15 @@ function mesesDoMovimento(m) {
 /* ---------- O que conta em cada mês ---------- */
 // Compra no cartão conta no mês em que a fatura vence, parcela por parcela.
 // Pagar a fatura não é gasto: as compras dela já foram contadas.
+// Numa conta dividida, "centavos" é só a minha parte e "total" é a parcela inteira.
 
 function lancamentosDoMes(mes) {
   const itens = [];
   listar('movimentos').forEach(m => {
     const i = mesesDoMovimento(m).indexOf(mes);
     if (i < 0) return;
-    const noCartao = m.tipo === 'gasto' && m.forma === 'cartao';
-    itens.push({ m, numero: i + 1, centavos: noCartao ? valorDaParcela(m.centavos, m.parcelas, i + 1) : m.centavos });
+    const total = valorDaParcela(m.centavos, m.parcelas, i + 1);
+    itens.push({ m, numero: i + 1, total, centavos: m.pessoa ? valorDaParcela(minhaParteDe(m), m.parcelas, i + 1) : total });
   });
   return itens.sort((a, b) => b.m.data.localeCompare(a.m.data) || b.m.criadoEm.localeCompare(a.m.criadoEm));
 }
@@ -156,9 +158,13 @@ function somar(itens) {
   return itens.reduce((total, i) => total + i.centavos, 0);
 }
 
+function minhaParteDe(m) {
+  return m.pessoa ? Math.min(m.minhaParte || 0, m.centavos) : m.centavos;
+}
+
 function gastosPorCategoria(mes) {
   const totais = {};
-  lancamentosDoMes(mes).filter(i => i.m.tipo === 'gasto').forEach(i => {
+  lancamentosDoMes(mes).filter(i => i.m.tipo === 'gasto' && i.centavos).forEach(i => {
     totais[i.m.categoria] = (totais[i.m.categoria] || 0) + i.centavos;
   });
   return totais;
@@ -170,15 +176,23 @@ function resumoDoMes(mes) {
   const saiu = somar(itens.filter(i => i.m.tipo === 'gasto'));
   // As faturas em aberto não entram aqui: as compras delas já estão em "saiu".
   const falta = somar(contasDoMes(mes).filter(c => !c.paga && c.tipo === 'conta'));
-  return { entrou, saiu, sobrou: entrou - saiu, falta, livre: entrou - saiu - falta };
+  // Guardar na caixinha não é gasto, mas deixa de ficar livre.
+  const guardou = guardadoNoMes(mes);
+  return { entrou, saiu, sobrou: entrou - saiu, falta, guardou, livre: entrou - saiu - falta - guardou };
+}
+
+// A fatura cobra a compra inteira, mesmo quando ela é dividida com alguém.
+function comprasNoCartao(mes) {
+  return lancamentosDoMes(mes).filter(i => i.m.tipo === 'gasto' && i.m.forma === 'cartao')
+    .map(i => ({ cartao: i.m.cartao, centavos: i.total }));
 }
 
 function totalDaFatura(idCartao, mes) {
-  return somar(lancamentosDoMes(mes).filter(i => i.m.tipo === 'gasto' && i.m.forma === 'cartao' && i.m.cartao === idCartao));
+  return somar(comprasNoCartao(mes).filter(i => i.cartao === idCartao));
 }
 
 function comprometidoNoCartao(mes) {
-  return somar(lancamentosDoMes(mes).filter(i => i.m.tipo === 'gasto' && i.m.forma === 'cartao'));
+  return somar(comprasNoCartao(mes));
 }
 
 /* ---------- A pagar ---------- */
@@ -286,6 +300,22 @@ function lerFrase(texto) {
   // 1. Entrou ou saiu?
   const entrada = Boolean(tirar('\\b(?:recebi|ganhei|entrou)\\b')) || /\bsalario\b/.test(limpo);
 
+  // Dividiu com alguém cadastrado? "dividido com Ana", "metade com a Ana" ou "Ana pagou"
+  let pessoa = '';
+  let pagou = 'eu';
+  const pessoas = listar('pessoas').map(p => ({ p, nome: soPalavras(p.nome).split(' ').join('\\s+') }))
+    .filter(x => x.nome).sort((a, b) => b.nome.length - a.nome.length);
+  const palavraDividir = '\\b(?:dividid[oa]s?|dividi|dividimos|dividir|rachad[oa]|rachei|rachamos|metade|meio a meio)\\b';
+  const quisDividir = new RegExp(palavraDividir).test(limpo);
+  if (!entrada) {
+    const pagouPorMim = pessoas.find(x => tirar('(?:\\b[ao]\\s+)?\\b' + x.nome + '\\s+pagou\\b') ||
+      tirar('\\bpag[ao]\\s+(?:pel[ao]|por)\\s+' + x.nome + '\\b'));
+    if (pagouPorMim) pagou = 'pessoa';
+    const comQuem = pagouPorMim || (quisDividir && pessoas.find(x => tirar('\\bcom\\s+(?:[ao]\\s+)?' + x.nome + '\\b')));
+    if (comQuem) pessoa = comQuem.p.id;
+    if (quisDividir) tirar(palavraDividir);
+  }
+
   // 2. Como pagou
   let forma = 'nao';
   let idCartao = '';
@@ -387,8 +417,12 @@ function lerFrase(texto) {
     idCartao = '';
     parcelas = 1;
   } else {
-    if (parcelas > 1 && forma === 'nao') forma = 'cartao'; // só o cartão parcela
-    if (forma !== 'cartao') {
+    if (quisDividir && !pessoa && parcelas === 1) avisos.push('Para dividir, cadastre a pessoa em Contas compartilhadas.');
+    if (pagou === 'pessoa') {
+      forma = 'nao'; // não importa como a outra pessoa pagou
+      idCartao = '';
+    } else if (parcelas > 1 && forma === 'nao') forma = 'cartao'; // só o cartão parcela
+    if (forma !== 'cartao' && pagou === 'eu') {
       if (parcelas > 1) avisos.push('Só o cartão de crédito aceita parcelas. Vai entrar como um valor só.');
       parcelas = 1;
     }
@@ -401,7 +435,8 @@ function lerFrase(texto) {
   if (forma === 'cartao' && !idCartao) falta.push('qual é o cartão');
   return {
     tipo: entrada ? 'entrada' : 'gasto', descricao, centavos: centavos || 0, data, forma, cartao: idCartao, parcelas,
-    primeiroMes: idCartao ? mesDaFatura(acharCartao(idCartao), data) : '',
-    categoria: entrada ? '' : sugerirCategoria(descricao), falta, avisos
+    primeiroMes: idCartao ? mesDaFatura(acharCartao(idCartao), data) : pagou === 'pessoa' ? mesDe(data) : '',
+    categoria: entrada ? '' : sugerirCategoria(descricao),
+    pessoa, pagou, minhaParte: pessoa ? metade(centavos || 0) : 0, falta, avisos
   };
 }

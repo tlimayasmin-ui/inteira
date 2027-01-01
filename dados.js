@@ -3,7 +3,7 @@
 
 const CHAVE_DADOS = 'inteira-dados';
 const CHAVE_ULTIMO_BACKUP = 'inteira-ultimo-backup';
-const VERSAO_DADOS = 2; // 2: entrou Finanças
+const VERSAO_DADOS = 3; // 2: Finanças. 3: caixinhas e contas compartilhadas
 
 // Áreas do menu. "Hoje" aparece sempre e por isso não está nesta lista.
 const AREAS_MENU = ['agenda', 'financas', 'treino', 'saude', 'estudos'];
@@ -133,7 +133,26 @@ const FORMATOS = {
     cartao: ehTexto,
     parcelas: v => Number.isInteger(v) && v >= 1 && v <= MAXIMO_PARCELAS,
     primeiroMes: ehMesOuVazio, // mês em que vence a primeira fatura
-    categoria: ehTexto
+    categoria: ehTexto,
+    // Só nas contas divididas (os lançamentos antigos não têm estes campos)
+    pessoa: v => v === undefined || ehTexto(v),
+    pagou: v => v === undefined || v === 'eu' || v === 'pessoa',
+    minhaParte: v => v === undefined || v === 0 || ehCentavos(v)
+  },
+  caixinhas: {
+    nome: ehTexto,
+    alvo: ehCentavos,
+    inicial: v => v === 0 || ehCentavos(v), // o que já estava guardado antes do app
+    prazo: ehMesOuVazio
+  },
+  guardados: { caixinha: ehTexto, tipo: v => v === 'guardar' || v === 'resgatar', centavos: ehCentavos, data: ehData },
+  pessoas: { nome: ehTexto },
+  acertos: {
+    pessoa: ehTexto,
+    sentido: v => v === 'paguei' || v === 'recebi',
+    centavos: ehCentavos,
+    mes: v => v !== '' && ehMesOuVazio(v), // o mês que foi acertado
+    data: ehData
   },
   contas: {
     nome: ehTexto,

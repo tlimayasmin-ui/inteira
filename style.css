@@ -255,6 +255,15 @@ h2.acima { font-weight: 400; }
 .barra-gasto { height: 8px; margin: 5px 0; border-radius: 4px; background: #8CC9AC; }
 .grupo { display: flex; flex-direction: column; gap: 14px; }
 
+/* Caixinhas e contas compartilhadas */
+.caixinha { display: block; width: 100%; padding: 8px 0; border: 0; background: none; text-align: left; }
+.barra-caixinha { height: 10px; margin: 7px 0; border-radius: 5px; background: #E8E6EE; }
+.barra-caixinha .barra-cheia { height: 10px; border-radius: 5px; background: #6DB896; }
+.botoes-juntos { margin-top: 10px; }
+.botao-curto { width: auto; flex: none; }
+.linha-valor.erro { font-weight: 600; }
+.janela > .linha-valor { min-height: 44px; align-items: center; }
+
 /* Janelas */
 .janela {
   width: min(460px, calc(100vw - 24px));

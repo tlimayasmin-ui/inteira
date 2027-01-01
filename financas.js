@@ -9,8 +9,8 @@ function telaFinancas() {
   return [
     cabecalhoFinancas(),
     criar('div', { classe: 'colunas' },
-      criar('div', { classe: 'coluna' }, cartaoFrase(), cartaoResumo(), cartaoComprometido()),
-      criar('div', { classe: 'coluna' }, cartaoAPagar(), cartaoParaOndeFoi(), cartaoMovimentacoes()))
+      criar('div', { classe: 'coluna' }, cartaoFrase(), cartaoResumo(), cartaoComprometido(), cartaoCaixinhas()),
+      criar('div', { classe: 'coluna' }, cartaoAPagar(), cartaoCompartilhadas(), cartaoParaOndeFoi(), cartaoMovimentacoes()))
   ];
 }
 
@@ -58,7 +58,8 @@ function cartaoFrase() {
   return criar('section', { classe: 'cartao cartao-frase' },
     criar('form', { aoEnviar: () => entrada.blur() }, campo('Lançar falando ou escrevendo', entrada)),
     conferencia,
-    botao('Preencher um formulário', 'link', () => formularioMovimento(null)));
+    botao('Preencher um formulário', 'link', () => formularioMovimento(null)),
+    botao('Uma compra grande cabe?', 'link', () => simularCompra()));
 }
 
 // Mostra o que o app entendeu. Só salva depois do toque da pessoa.
@@ -67,7 +68,11 @@ function conferirFrase(lido) {
   if (lido.tipo === 'entrada') partes.push('Entrada');
   else {
     partes.push(nomeDaCategoria(lido.categoria));
-    partes.push(lido.cartao ? acharCartao(lido.cartao).nome + ', ' + textoDasFaturas(lido)
+    if (lido.pessoa) partes.push((lido.pagou === 'pessoa' ? nomeDaPessoa(lido.pessoa) + ' pagou' : 'dividido com ' + nomeDaPessoa(lido.pessoa)) +
+      ', sua parte: ' + emReais(lido.minhaParte));
+    if (lido.pagou === 'pessoa') {
+      if (lido.parcelas > 1) partes.push(textoDasFaturas(lido));
+    } else partes.push(lido.cartao ? acharCartao(lido.cartao).nome + ', ' + textoDasFaturas(lido)
       : lido.forma === 'nao' ? 'pagamento não informado' : FORMAS_PAGAMENTO[lido.forma]);
   }
   if (lido.data !== hoje()) partes.push(dataCurta(lido.data));
@@ -101,7 +106,8 @@ function textoDasFaturas(m) {
 
 function guardarMovimento(id, m) {
   const { tipo, descricao, centavos, data, forma, parcelas, primeiroMes, categoria } = m;
-  salvarRegistro('movimentos', { id: id || undefined, tipo, descricao, centavos, data, forma, cartao: m.cartao, parcelas, primeiroMes, categoria });
+  salvarRegistro('movimentos', { id: id || undefined, tipo, descricao, centavos, data, forma, cartao: m.cartao, parcelas, primeiroMes, categoria,
+    pessoa: m.pessoa || '', pagou: m.pessoa ? m.pagou : 'eu', minhaParte: m.pessoa ? m.minhaParte : 0 });
   // Se o lançamento não aparece no mês aberto, conta onde ele foi parar.
   const meses = mesesDoMovimento(m);
   if (meses.includes(mesAberto)) mostrarAviso('Salvo');
@@ -118,7 +124,11 @@ function cartaoResumo() {
     r.entrou ? criar('div', { classe: 'numero-grande', texto: emReais(r.livre) })
       : vazio('Lance o que entrou neste mês para ver quanto fica livre.'),
     criar('div', { classe: 'tres-numeros' }, caixinha('Entrou', r.entrou), caixinha('Saiu', r.saiu), caixinha('Sobrou', r.sobrou)),
-    r.falta ? criar('p', { classe: 'separado', texto: 'Ainda faltam ' + emReais(r.falta) + ' de contas a pagar.' }) : null,
+    r.falta || r.guardou ? criar('div', { classe: 'separado' },
+      r.falta ? criar('p', { texto: 'Ainda faltam ' + emReais(r.falta) + ' de contas a pagar.' }) : null,
+      r.guardou > 0 ? criar('p', { texto: 'Você guardou ' + emReais(r.guardou) +
+        (r.entrou ? ', ' + Math.round(r.guardou / r.entrou * 100) + '% do que entrou.' : '.') }) : null,
+      r.guardou < 0 ? criar('p', { texto: 'Você resgatou ' + emReais(-r.guardou) + ' das caixinhas.' }) : null) : null,
     comprometidoNoCartao(mesAberto) ? criar('p', { classe: 'detalhe', texto: 'As compras do cartão contam no mês em que a fatura vence.' }) : null);
 }
 
@@ -213,16 +223,25 @@ function formularioPagamento(item) {
   const valor = campoDeValor(item.centavos);
   const data = criar('input', { type: 'date', value: hoje() });
   const forma = criarListaDeFormas('nao', '');
+  // Se no mês passado esta conta foi dividida, já vem dividida com a mesma pessoa.
+  const anterior = buscar('movimentos', idDoPagamento(item.conta, somarMeses(item.mes, -1)));
+  const divisao = camposDeDivisao(valor, { pessoa: anterior ? anterior.pessoa : '', pagou: anterior ? anterior.pagou : 'eu' });
+  const campoForma = campo('Como pagou?', forma);
+  const ajustar = () => { campoForma.hidden = divisao.pagouPessoa(); };
+  divisao.aoMudar(ajustar);
+  ajustar();
   abrirFormulario({
     titulo: 'Pagar: ' + item.nome,
-    campos: [criar('div', { classe: 'lado-a-lado' }, campo('Quanto foi?', valor), campo('Quando?', data)), campo('Como pagou?', forma)],
+    campos: [criar('div', { classe: 'lado-a-lado' }, campo('Quanto foi?', valor), campo('Quando?', data)), divisao.el, campoForma],
     salvar: () => {
       const centavos = lerCentavos(valor.value);
       if (!centavos) return 'Preencha o valor, como 80 ou 80,50.';
       if (!ehData(data.value)) return 'Escolha a data.';
-      const pagamento = lerForma(forma);
+      const dividido = divisao.ler(centavos);
+      if (dividido.erro) return dividido.erro;
+      const pagamento = divisao.pagouPessoa() ? { forma: 'nao', cartao: '' } : lerForma(forma);
       guardarMovimento(idDoPagamento(item.conta, item.mes), { tipo: 'gasto', descricao: item.nome, centavos, data: data.value,
-        ...pagamento, parcelas: 1, categoria: item.conta.categoria,
+        ...pagamento, ...dividido, parcelas: 1, categoria: item.conta.categoria,
         primeiroMes: pagamento.cartao ? mesDaFatura(acharCartao(pagamento.cartao), data.value) : '' });
       return '';
     }
@@ -297,11 +316,15 @@ function cartaoMovimentacoes() {
     itens.length > visiveis.length ? botao('Ver todas as ' + itens.length, 'link', () => { mostrarTodos = true; desenhar(); }) : null);
 }
 
-function linhaMovimento({ m, numero, centavos }) {
+function linhaMovimento({ m, numero, centavos, total }) {
   const entrada = m.tipo === 'entrada';
   const detalhes = [dataCurta(m.data), entrada ? 'Entrada' : nomeDaCategoria(m.categoria)];
   if (!entrada && m.forma === 'cartao') detalhes.push(acharCartao(m.cartao).nome + (m.parcelas > 1 ? ', ' + numero + ' de ' + m.parcelas : ''));
   else if (!entrada && m.forma !== 'nao') detalhes.push(FORMAS_PAGAMENTO[m.forma]);
+  if (m.pessoa) {
+    const parcela = m.pagou === 'pessoa' && m.parcelas > 1 ? ', ' + numero + ' de ' + m.parcelas : '';
+    detalhes.push((m.pagou === 'pessoa' ? nomeDaPessoa(m.pessoa) + ' pagou' : 'dividido com ' + nomeDaPessoa(m.pessoa)) + parcela + ', total ' + emReais(total));
+  }
   return criar('div', { classe: 'linha-lista' },
     criar('button', { type: 'button', classe: 'texto-lista', aoClicar: () => formularioMovimento(m) },
       linhaValor(m.descricao, (entrada ? '+ ' : '') + emReais(centavos), entrada ? 'entrada' : ''),
@@ -348,8 +371,9 @@ function ligarSugestao(texto, categoria, jaEscolhida) {
 /* ---------- Formulário de lançamento ---------- */
 
 // "rascunho" é o que a frase preencheu; "m" é um lançamento que já existe.
-function formularioMovimento(m, rascunho) {
-  const base = m || rascunho || { tipo: 'gasto', descricao: '', centavos: 0, data: hoje(), forma: 'nao', cartao: '', parcelas: 1, primeiroMes: '', categoria: '' };
+// "comQuem" já deixa marcada a pessoa com quem dividir.
+function formularioMovimento(m, rascunho, comQuem) {
+  const base = m || rascunho || { tipo: 'gasto', descricao: '', centavos: 0, data: hoje(), forma: 'nao', cartao: '', parcelas: 1, primeiroMes: '', categoria: '', pessoa: comQuem || '' };
   const pagamentoDeConta = Boolean(m) && m.id.startsWith('pagamento:');
   const tipo = lista({ gasto: 'Saiu', entrada: 'Entrou' }, base.tipo);
   const descricao = criar('input', { type: 'text', maxlength: 120, value: base.descricao, autocomplete: 'off' });
@@ -363,15 +387,19 @@ function formularioMovimento(m, rascunho) {
   const categoria = listaDeCategorias(base.categoria);
   ligarSugestao(descricao, categoria, Boolean(m));
 
-  const camposDoCartao = criar('div', { classe: 'lado-a-lado' }, campo('Parcelas', parcelas), campo('Primeira fatura', fatura));
-  const camposDoGasto = criar('div', { classe: 'grupo' }, campo('Como pagou?', forma), camposDoCartao, campo('Categoria', categoria));
+  const divisao = camposDeDivisao(valor, base);
+  const campoForma = campo('Como pagou?', forma);
+  const campoFatura = campo('Primeira fatura', fatura);
+  const camposDoCartao = criar('div', { classe: 'lado-a-lado' }, campo('Parcelas', parcelas), campoFatura);
+  const camposDoGasto = criar('div', { classe: 'grupo' }, divisao.el, campoForma, camposDoCartao, campo('Categoria', categoria));
   const parcelaTexto = criar('p', { classe: 'detalhe' });
 
   // Sugere a fatura pela data. A pessoa pode trocar, porque cada banco fecha de um jeito.
   const sugerirFatura = manter => {
     const { cartao: idCartao } = lerForma(forma);
-    if (!idCartao || !ehData(data.value)) return;
-    const certo = mesDaFatura(acharCartao(idCartao), data.value);
+    const dela = divisao.pagouPessoa(); // sem fatura minha: conta a partir do mês da compra
+    if ((!idCartao && !dela) || !ehData(data.value)) return;
+    const certo = dela ? mesDe(data.value) : mesDaFatura(acharCartao(idCartao), data.value);
     const meses = [-1, 0, 1, 2].map(n => somarMeses(certo, n));
     if (manter && !meses.includes(manter)) meses.push(manter);
     fatura.replaceChildren(...meses.sort().map(x => criar('option', { value: x, texto: nomeDoMes(x) })));
@@ -379,7 +407,10 @@ function formularioMovimento(m, rascunho) {
   };
   const ajustar = () => {
     camposDoGasto.hidden = tipo.value === 'entrada';
-    camposDoCartao.hidden = !lerForma(forma).cartao;
+    const dela = divisao.pagouPessoa();
+    campoForma.hidden = dela;
+    campoFatura.firstChild.textContent = dela ? 'Primeira parcela' : 'Primeira fatura';
+    camposDoCartao.hidden = !dela && !lerForma(forma).cartao;
     const n = Number(parcelas.value);
     const centavos = lerCentavos(valor.value);
     parcelaTexto.hidden = camposDoGasto.hidden || camposDoCartao.hidden || n < 2 || !centavos;
@@ -392,7 +423,8 @@ function formularioMovimento(m, rascunho) {
   [forma, data].forEach(el => el.addEventListener('change', () => { sugerirFatura(); ajustar(); }));
   [tipo, parcelas].forEach(el => el.addEventListener('change', ajustar));
   valor.addEventListener('input', ajustar);
-  sugerirFatura(base.cartao ? base.primeiroMes : '');
+  divisao.aoMudar(() => { sugerirFatura(); ajustar(); });
+  sugerirFatura(base.primeiroMes);
   ajustar();
 
   abrirFormulario({
@@ -409,13 +441,16 @@ function formularioMovimento(m, rascunho) {
       if (!centavos) return 'Preencha o valor, como 80 ou 80,50.';
       if (!ehData(data.value)) return 'Escolha a data.';
       const gasto = tipo.value === 'gasto';
-      const pagamento = gasto ? lerForma(forma) : { forma: 'nao', cartao: '' };
+      const dela = gasto && divisao.pagouPessoa();
+      const pagamento = gasto && !dela ? lerForma(forma) : { forma: 'nao', cartao: '' };
+      const dividido = gasto ? divisao.ler(centavos) : {};
+      if (dividido.erro) return dividido.erro;
       if (pagamento.forma === 'cartao' && !pagamento.cartao) return 'Escolha o cartão em "Como pagou?".';
       if (gasto && categoria.value) lembrarCategoria(descricao.value, categoria.value);
       if (rascunho) fraseEscrita = '';
       guardarMovimento(m ? m.id : null, {
-        tipo: tipo.value, descricao: descricao.value.trim(), centavos, data: data.value, ...pagamento,
-        parcelas: pagamento.cartao ? Number(parcelas.value) : 1, primeiroMes: pagamento.cartao ? fatura.value : '',
+        tipo: tipo.value, descricao: descricao.value.trim(), centavos, data: data.value, ...pagamento, ...dividido,
+        parcelas: pagamento.cartao || dela ? Number(parcelas.value) : 1, primeiroMes: pagamento.cartao || dela ? fatura.value : '',
         categoria: gasto ? categoria.value : ''
       });
       return '';
@@ -450,7 +485,8 @@ function configFinancas() {
     cartao('Contas', botaoMais('Nova conta', () => formularioConta(null)),
       contas.length ? contas.map(c => itemDeConfig(c.nome, emReais(c.centavos) + ' · ' +
         (c.repete === 'mensal' ? 'todo mês, dia ' + Number(c.data.slice(8)) : dataCurta(c.data)), () => formularioConta(c)))
-        : vazio('Nada por aqui ainda.'))
+        : vazio('Nada por aqui ainda.')),
+    configPessoas()
   ];
 }
 
