@@ -142,6 +142,7 @@ function cartaoLembretes(data) {
   const deAgora = lembretes.filter(l => !l.data || l.data <= limite);
   const deDepois = lembretes.filter(l => l.data > limite);
   const preparos = preparosPara(data);
+  const contas = lembretesDeContas(data);
 
   const linhas = preparos.map(p => linhaMarcar(p.compromisso.preparoTexto, p.feito,
     feito => salvarMarca('preparo', p.dia, p.compromisso.id, feito),
@@ -155,8 +156,8 @@ function cartaoLembretes(data) {
   }) : null;
 
   return cartao('Para não esquecer', botaoMais('Novo lembrete', () => formularioLembrete(null)),
-    linhas, deAgora.map(l => linhaLembrete(l, data)),
-    !linhas.length && !deAgora.length ? vazio('Nada para lembrar agora.') : null,
+    contas, linhas, deAgora.map(l => linhaLembrete(l, data)),
+    !contas.length && !linhas.length && !deAgora.length ? vazio('Nada para lembrar agora.') : null,
     areaDepois, botaoDepois);
 }
 

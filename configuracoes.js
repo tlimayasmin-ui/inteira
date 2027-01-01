@@ -60,7 +60,7 @@ function telaConfiguracoes() {
       botaoIcone('voltar', 'Voltar para o Hoje', () => irPara('hoje')),
       criar('div', { classe: 'cresce' }, criar('h1', { texto: 'Configurações', tabindex: '-1' }))),
     criar('div', { classe: 'colunas' },
-      criar('div', { classe: 'coluna' }, configVoce(), configManha(), configMedida()),
+      criar('div', { classe: 'coluna' }, configVoce(), configManha(), configMedida(), configFinancas()),
       criar('div', { classe: 'coluna' },
         configCompromissos('trabalho'), configCompromissos('compromisso'), configBackup(), configGoogle(), configApagar()))
   ];

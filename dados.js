@@ -3,7 +3,7 @@
 
 const CHAVE_DADOS = 'inteira-dados';
 const CHAVE_ULTIMO_BACKUP = 'inteira-ultimo-backup';
-const VERSAO_DADOS = 1;
+const VERSAO_DADOS = 2; // 2: entrou Finanças
 
 // Áreas do menu. "Hoje" aparece sempre e por isso não está nesta lista.
 const AREAS_MENU = ['agenda', 'financas', 'treino', 'saude', 'estudos'];
@@ -89,6 +89,9 @@ function ehData(v) {
 function ehHoraOuVazio(v) { return v === '' || (ehTexto(v) && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)); }
 function ehSimNao(v) { return typeof v === 'boolean'; }
 function ehDiaSemana(v) { return Number.isInteger(v) && v >= 0 && v <= 6; }
+function ehDiaMes(v) { return Number.isInteger(v) && v >= 1 && v <= 31; }
+function ehMesOuVazio(v) { return v === '' || (ehTexto(v) && /^\d{4}-(0[1-9]|1[0-2])$/.test(v)); }
+function ehCentavos(v) { return Number.isInteger(v) && v > 0 && v <= 99999999999; }
 
 // O formato de cada tipo de registro. Serve para recusar um backup estragado.
 const FORMATOS = {
@@ -116,7 +119,30 @@ const FORMATOS = {
   },
   focos: { semana: ehData, posicao: Number.isInteger, texto: ehTexto, feito: ehSimNao },
   // Marcas de um dia: item da manhã feito, humor, compromisso pulado...
-  marcas: { tipo: ehTexto, data: ehData, valor: v => ehSimNao(v) || Number.isInteger(v) || v === null }
+  marcas: { tipo: ehTexto, data: ehData, valor: v => ehSimNao(v) || Number.isInteger(v) || v === null },
+
+  // Finanças. Os valores ficam em centavos.
+  categorias: { nome: ehTexto, ordem: Number.isFinite },
+  cartoes: { nome: ehTexto, fechamento: ehDiaMes, vencimento: ehDiaMes },
+  movimentos: {
+    tipo: v => v === 'gasto' || v === 'entrada',
+    descricao: ehTexto,
+    centavos: ehCentavos, // o total, mesmo quando é parcelado
+    data: ehData,
+    forma: v => Object.keys(FORMAS_PAGAMENTO).includes(v),
+    cartao: ehTexto,
+    parcelas: v => Number.isInteger(v) && v >= 1 && v <= MAXIMO_PARCELAS,
+    primeiroMes: ehMesOuVazio, // mês em que vence a primeira fatura
+    categoria: ehTexto
+  },
+  contas: {
+    nome: ehTexto,
+    centavos: ehCentavos,
+    categoria: ehTexto,
+    data: ehData, // primeiro vencimento
+    repete: v => v === 'mensal' || v === 'nao'
+  },
+  regras: { palavra: ehTexto, categoria: ehTexto } // o que o app aprendeu quando a pessoa corrigiu
 };
 
 function configuracaoValida(id, valor) {

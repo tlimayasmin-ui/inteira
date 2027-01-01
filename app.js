@@ -14,6 +14,7 @@ const ICONES = {
   estudos: ['M12 7c-2-1.5-5-2-8-1.5v12c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-12c-3-.5-6 0-8 1.5zM12 7v12'],
   configuracoes: ['M4 7h9M17 7h3M4 17h3M11 17h9', 'M15 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM9 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z'],
   voltar: ['M15 5l-7 7 7 7'],
+  avancar: ['M9 5l7 7-7 7'],
   mais: ['M12 5v14M5 12h14'],
   editar: ['M5 19l1-4L16 5l3 3L9 18l-4 1z'],
   subir: ['M6 14l6-6 6 6'],
@@ -213,7 +214,8 @@ function desenhar() {
   }
   const tela = telaAtual();
   document.body.dataset.area = tela === 'configuracoes' ? 'hoje' : tela;
-  mostrarPartes(tela === 'hoje' ? telaHoje() : tela === 'configuracoes' ? telaConfiguracoes() : telaEmPreparo(tela));
+  mostrarPartes(tela === 'hoje' ? telaHoje() : tela === 'configuracoes' ? telaConfiguracoes() :
+    tela === 'financas' ? telaFinancas() : telaEmPreparo(tela));
   desenharMenu();
 }
 
