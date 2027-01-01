@@ -19,7 +19,7 @@ function telaHoje() {
   const data = hoje();
   return [
     cabecalho(dataPorExtenso(data), saudacao(), true),
-    avisoDeMedida(data),
+    avisoDeMedida(data), lerConta() ? situacaoSincronizar() : null,
     criar('div', { classe: 'colunas' },
       criar('div', { classe: 'coluna' }, cartaoManha(data), comClasse(cartaoFoco(data), 'ordem-foco')),
       criar('div', { classe: 'coluna' }, cartaoAgenda(data), cartaoLembretes(data), comClasse(cartaoHumor(data), 'ordem-humor')))
@@ -30,16 +30,17 @@ function telaHoje() {
 
 function avisoDeMedida(data) {
   const ehDia = areasAtivas().includes('treino') && lerConfig('diaMedida', null) === diaDaSemana(data);
-  if (!ehDia || new Date().getHours() >= 12 || estaMarcado('medida', data)) return null;
-  // Na etapa 9 este botão passa a abrir o registro de peso e medidas.
-  const faixa = criar('section', { classe: 'faixa' },
+  if (!ehDia || new Date().getHours() >= 12 || estaMarcado('medida', data) ||
+    listar('medidas').some(m => m.data === data)) return null;
+  const faixa = criar('section', { classe: 'faixa faixa-alta' },
     criar('div', { classe: 'cresce' },
       criar('h2', { texto: 'Hoje é dia de medida' }),
       criar('p', { texto: 'Em jejum, antes do café' })),
-    botao('Já medi', 'principal', () => {
-      salvarMarca('medida', data, '', true);
-      faixa.remove();
-    }));
+    criar('div', { classe: 'lado-a-lado' }, botao('Registrar', 'principal', () => formularioMedida(null)),
+      botao('Hoje não', 'link', () => {
+        salvarMarca('medida', data, '', true);
+        faixa.remove();
+      })));
   return faixa;
 }
 
@@ -78,9 +79,13 @@ function cartaoAgenda(data) {
   const todos = compromissosDoDia(data);
   const visiveis = todos.filter(c => !foiPulado(c, data));
   const pulados = todos.length - visiveis.length;
+  const consultas = areasAtivas().includes('saude') ? listar('consultas').filter(c => c.data === data && c.status === 'agendada') : [];
+  const linhas = [...visiveis.map(c => ({ inicio: c.inicio, el: linhaAgenda(c, data) })),
+    ...consultas.map(c => ({ inicio: c.hora, el: linhaDoDia(c.hora, '', 'saude', nomeDaConsulta(c), () => formularioConsulta(c)) }))]
+    .sort((a, b) => a.inicio.localeCompare(b.inicio));
   return cartao('Agenda do dia', botaoMais('Novo compromisso', () => formularioCompromisso(null, 'compromisso')),
-    visiveis.length
-      ? criar('div', { classe: 'agenda' }, visiveis.map(c => linhaAgenda(c, data)))
+    linhas.length
+      ? criar('div', { classe: 'agenda' }, linhas.map(l => l.el))
       : vazio('Nenhum compromisso hoje. O dia é seu.'),
     pulados ? botao(pulados === 1 ? 'Mostrar 1 pulado hoje' : 'Mostrar ' + pulados + ' pulados hoje', 'link', () => {
       todos.filter(c => foiPulado(c, data)).forEach(c => salvarMarca('pular', data, c.id, false));
@@ -90,22 +95,21 @@ function cartaoAgenda(data) {
 
 function linhaAgenda(c, data) {
   const trabalho = c.tipo === 'trabalho';
-  const bloco = criar('button', {
-    type: 'button',
-    classe: 'bloco cor-' + (trabalho ? 'trabalho' : corDaArea(c.area)) + (trabalho ? ' bloco-alto' : ''),
-    aoClicar: () => opcoesDoCompromisso(c, data)
-  },
-    criar('span', { texto: trabalho ? 'Trabalho' : c.titulo }),
-    c.fim ? criar('span', { classe: 'bloco-fim', texto: 'até ' + horaCurta(c.fim) }) : null);
+  return linhaDoDia(c.inicio, c.fim, trabalho ? 'trabalho bloco-alto' : corDaArea(c.area), trabalho ? 'Trabalho' : c.titulo, () => opcoesDoCompromisso(c, data));
+}
+
+function linhaDoDia(inicio, fim, cor, nome, acao) {
   return criar('div', { classe: 'linha-agenda' },
-    criar('span', { classe: 'hora', texto: c.inicio ? horaCurta(c.inicio) : 'Dia todo' }), bloco);
+    criar('span', { classe: 'hora', texto: inicio ? horaCurta(inicio) : 'Dia todo' }),
+    criar('button', { type: 'button', classe: 'bloco cor-' + cor, aoClicar: acao }, criar('span', { texto: nome }),
+      fim ? criar('span', { classe: 'bloco-fim', texto: 'até ' + horaCurta(fim) }) : null));
 }
 
 function opcoesDoCompromisso(c, data) {
   const janela = abrirJanela(c.tipo === 'trabalho' ? 'Trabalho' : c.titulo,
     criar('p', { classe: 'detalhe', texto: resumoDoCompromisso(c) }),
     botao('Editar', 'suave', () => { janela.close(); formularioCompromisso(c, c.tipo); }),
-    c.repete !== 'nao' ? botao('Pular só hoje', 'suave', () => {
+    c.repete !== 'nao' ? botao(data === hoje() ? 'Pular só hoje' : 'Pular só neste dia', 'suave', () => {
       salvarMarca('pular', data, c.id, true);
       janela.close();
       desenhar();
@@ -142,7 +146,7 @@ function cartaoLembretes(data) {
   const deAgora = lembretes.filter(l => !l.data || l.data <= limite);
   const deDepois = lembretes.filter(l => l.data > limite);
   const preparos = preparosPara(data);
-  const contas = lembretesDeContas(data);
+  const contas = [...lembretesDeContas(data), ...lembretesDeSaude(data)];
 
   const linhas = preparos.map(p => linhaMarcar(p.compromisso.preparoTexto, p.feito,
     feito => salvarMarca('preparo', p.dia, p.compromisso.id, feito),
@@ -248,19 +252,19 @@ function cartaoHumor(data) {
 
 /* ---------- Formulário de compromisso e de bloco de trabalho ---------- */
 
-function formularioCompromisso(c, tipo) {
+function formularioCompromisso(c, tipo, dia) {
   const trabalho = tipo === 'trabalho';
   const titulo = criar('input', { type: 'text', maxlength: 120, value: c ? c.titulo : '', autocomplete: 'off' });
   const area = lista(AREAS_COMPROMISSO, c ? c.area : 'pessoal');
   const repete = lista(REPETICOES, c ? c.repete : (trabalho ? 'semanal' : 'nao'));
-  const data = criar('input', { type: 'date', value: c ? c.data : hoje() });
+  const data = criar('input', { type: 'date', value: c ? c.data : dia || hoje() });
   const inicio = criar('input', { type: 'time', value: c ? c.inicio : '' });
   const fim = criar('input', { type: 'time', value: c ? c.fim : '' });
   const preparo = criar('input', { type: 'text', maxlength: 200, value: c ? c.preparoTexto : '', autocomplete: 'off' });
   const preparoDias = lista({ 0: 'No mesmo dia', 1: '1 dia antes', 2: '2 dias antes', 3: '3 dias antes',
     5: '5 dias antes', 7: '1 semana antes', 14: '2 semanas antes' }, c ? c.preparoDias : 1);
 
-  const marcados = c ? c.diasSemana : (trabalho ? [1, 2, 3, 4, 5] : [diaDaSemana(hoje())]);
+  const marcados = c ? c.diasSemana : (trabalho ? [1, 2, 3, 4, 5] : [diaDaSemana(dia || hoje())]);
   const dias = [1, 2, 3, 4, 5, 6, 0].map(d => {
     const caixa = criar('input', { type: 'checkbox', value: d, checked: marcados.includes(d) });
     return { d, caixa, item: criar('label', { classe: 'dia', 'aria-label': DIAS_SEMANA[d] }, caixa,

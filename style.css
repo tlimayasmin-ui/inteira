@@ -57,7 +57,7 @@ h1 { font-size: 32px; font-weight: 600; letter-spacing: -.02em; line-height: 1.2
 h1:focus { outline: none; }
 h2 { font-size: 18px; font-weight: 600; }
 h3 { font-size: 16px; font-weight: 600; margin-top: 16px; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--forte); outline-offset: 2px; }
 svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -263,6 +263,113 @@ h2.acima { font-weight: 400; }
 .botao-curto { width: auto; flex: none; }
 .linha-valor.erro { font-weight: 600; }
 .janela > .linha-valor { min-height: 44px; align-items: center; }
+
+/* Sincronização */
+.situacao-sincronizar { display: flex; align-items: center; gap: 12px; padding: 0 4px; }
+.quebra { display: block; }
+.atalho { flex: none; min-width: 44px; display: inline-flex; align-items: center; text-decoration: none; }
+
+/* Agenda e calendários */
+.cor-google { background: #DCE9F6; color: #234A75; }
+.calendario { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
+.letra-semana { padding: 4px 0; font-size: 13px; color: var(--texto-suave); }
+.dia-mes { min-width: 0; height: 46px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0; border: 1.5px solid transparent; border-radius: 14px; background: none; font-size: 15px; }
+.dia-mes:disabled { opacity: .45; cursor: default; }
+.dia-hoje { font-weight: 700; border-color: var(--forte); }
+.dia-mes[aria-pressed=true] { background: var(--clara); color: var(--forte); font-weight: 600; }
+.dia-descanso { border: 1.5px dashed #A79FB8; }
+.pontinhos { display: flex; gap: 3px; height: 6px; }
+.ponto { flex: none; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #8E7BD0; }
+.ponto-trabalho, .ponto-estudos { background: #5B93CC; } .ponto-google { background: #2F5C8F; } .ponto-financas { background: #4FA37F; }
+.ponto-treino { background: #D98554; } .ponto-saude, .ponto-saude-forte { background: #C65F87; } .ponto-hobbies { background: #C9A640; } .ponto-espiritualidade { background: #57459A; }
+.legenda { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 13px; color: var(--texto-suave); }
+.legenda span { display: inline-flex; align-items: center; gap: 6px; }
+.legenda .ponto { width: 9px; height: 9px; }
+.dia-semana { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid #ECE8F2; }
+.dia-escolhido { margin: 0 -10px; padding: 10px; border-radius: 16px; background: rgba(255, 255, 255, .8); }
+.nome-dia { flex: none; width: 38px; display: flex; flex-direction: column; align-items: center; font-size: 13px; color: var(--texto-suave); }
+.nome-dia b { font-size: 19px; color: var(--texto); }
+.dia-semana .agenda { justify-content: center; gap: 5px; }
+.dia-semana .bloco { width: 100%; flex: none; }
+.cartao-claro { background: var(--clara); }
+.cartao-claro .suave { background: #fff; }
+.cartao-claro .detalhe { color: #4C475A; }
+.linha-livre { padding: 4px 0; }
+[data-area=agenda] .suave, [data-area=estudos] .suave { color: #234A75; }
+
+/* Saúde */
+[data-area=saude] .suave { color: #7D2F4B; }
+.faixa-alta { flex-direction: column; align-items: stretch; }
+.faixa .suave { background: rgba(255, 255, 255, .8); }
+.doze-meses { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 12px 0 8px; }
+.mes-ano { min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1.5px solid transparent; border-radius: 12px; background: #F4F2F7; font-size: 13px; color: var(--texto-suave); }
+.mes-ano b { color: var(--forte); }
+.mes-ano.tem { background: var(--clara); color: var(--texto); }
+.mes-ano.prevista { border: 1.5px dashed #C98AA2; background: none; }
+.filtros { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.filtro { min-width: 44px; min-height: 44px; padding: 8px 16px; border: 0; border-radius: 22px; background: #F1EFF5; font-size: 14px; font-weight: 600; }
+.filtro[aria-pressed=true] { background: var(--forte); color: #fff; }
+.linha-botao { width: 100%; border: 0; background: none; text-align: left; }
+
+/* Estudos */
+.busca { margin: 0; }
+.cadernos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.caderno { min-height: 88px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; padding: 14px; border: 0; border-radius: 18px; text-align: left; }
+.caderno span { font-size: 14px; }
+.titulo-pagina, .folha { width: 100%; border: 0; border-radius: 0; background: none; color: inherit; line-height: 1.45; }
+.titulo-pagina { min-height: 48px; padding: 6px 0; font-size: 30px; color: var(--forte); }
+.folha { display: block; padding: 6px 0; font-size: 24px; resize: none; }
+textarea.folha { min-height: 320px; }
+.titulo-pagina::placeholder, .folha::placeholder { color: #77718A; }
+.letra-annie { font-family: "Annie Use Your Telescope", Caveat, cursive; }
+.letra-caveat { font-family: Caveat, cursive; }
+.folha.letra-simples { font-size: 18px; }
+.exemplo-letra { margin-top: 10px; font-size: 26px; }
+.exemplo-letra.letra-simples { font-size: 18px; }
+.ferramentas { position: sticky; z-index: 2; top: env(safe-area-inset-top); display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 0; background: #FDFCFE; }
+.ferramentas .filtro { padding: 8px 12px; }
+.leitura h3 { margin: 12px 0 4px; font-size: 1.35em; color: var(--forte); }
+.leitura ul { margin: 4px 0; padding-left: 26px; }
+.leitura strong { font-size: 1.08em; color: var(--forte); }
+.letra-annie strong, .letra-annie h3 { font-weight: 400; } /* a letra só tem um peso: o destaque vem da cor */
+.leitura mark { padding: 0 3px; border-radius: 5px; background: #FBE69A; color: inherit; }
+.fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.foto { min-height: 120px; display: grid; place-items: center; padding: 0; overflow: hidden; border: 0; border-radius: 16px; background: #F1EFF5; }
+.foto img { width: 100%; height: 140px; object-fit: cover; display: block; }
+.foto-grande img { width: 100%; border-radius: 16px; display: block; }
+
+/* Treino e corpo */
+[data-area=treino] .suave { color: #74391B; }
+.dois-numeros { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0; font-size: 14px; color: var(--texto-suave); }
+.dois-numeros .numero-grande { color: var(--texto); }
+.treino { width: 100%; min-height: 44px; display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border: 0; border-bottom: 1px solid #ECE8F2; background: none; text-align: left; }
+.atividade { width: 100%; display: flex; align-items: baseline; gap: 10px; padding: 3px 0; }
+.atividade .ponto { width: 10px; height: 10px; }
+.bloco-atividade { padding: 14px; border-radius: 18px; background: #F6F4F9; }
+.bloco-atividade h3 { margin: 0; align-self: center; }
+.grupos-musculares { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rosca-e-lista { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.rosca { flex: none; width: 130px; height: 130px; }
+.rosca-e-lista > .cresce { min-width: 150px; }
+.fatia { stroke-width: 15; stroke-linecap: butt; transform: rotate(-90deg); transform-origin: 50px 50px; }
+.meio-rosca { fill: var(--texto); stroke: none; font-size: 15px; font-weight: 600; text-anchor: middle; }
+.modalidade-0 { background: #FBDDCB; } .modalidade-1 { background: #D2E4F8; } .modalidade-2 { background: #F8D5E0; } .modalidade-3 { background: #FBEBB8; }
+.modalidade-4 { background: #E0D8F7; } .modalidade-5 { background: #CDEBDD; } .modalidade-6 { background: #E6E2DA; } .modalidade-7 { background: #CFEBEF; }
+.modalidade-forte-0 { background: #D98554; } .modalidade-forte-1 { background: #5B93CC; } .modalidade-forte-2 { background: #C65F87; } .modalidade-forte-3 { background: #C9A640; }
+.modalidade-forte-4 { background: #8E7BD0; } .modalidade-forte-5 { background: #4FA37F; } .modalidade-forte-6 { background: #8C8474; } .modalidade-forte-7 { background: #3E9AA8; }
+.modalidade-traco-0 { stroke: #D98554; } .modalidade-traco-1 { stroke: #5B93CC; } .modalidade-traco-2 { stroke: #C65F87; } .modalidade-traco-3 { stroke: #C9A640; }
+.modalidade-traco-4 { stroke: #8E7BD0; } .modalidade-traco-5 { stroke: #4FA37F; } .modalidade-traco-6 { stroke: #8C8474; } .modalidade-traco-7 { stroke: #3E9AA8; }
+.grafico-linha { display: block; width: 100%; margin-top: 10px; }
+.linha-balanca { stroke: #D98554; stroke-width: 2.2; }
+.ponto-balanca { fill: #D98554; stroke: none; }
+.ponto-consultorio { fill: #C65F87; stroke: #fff; stroke-width: 1.5; }
+.linha-meta { stroke: #6F6A7D; stroke-dasharray: 5 5; }
+.traco-legenda { width: 18px; border-top: 3px solid #D98554; }
+.traco-legenda.tracejado { border-top: 2px dashed #6F6A7D; }
+details { border-top: 1px solid #E9E6EF; }
+summary { min-height: 48px; display: flex; align-items: center; font-weight: 600; color: var(--forte); cursor: pointer; }
+summary::after { content: "+"; margin-left: auto; font-size: 20px; }
+details[open] > summary::after { content: "-"; }
 
 /* Janelas */
 .janela {

@@ -1,16 +1,46 @@
-// google.js: entrar com o Google. Por enquanto é só um teste do login:
-// nada do app é enviado para o Google.
+// google.js: entrar com o Google, sincronizar com o Drive e ler a agenda.
+// Não há servidor: tudo acontece entre este aparelho e a conta da pessoa.
 
 // Identifica o app para o Google. É público, não é senha.
 // A "chave secreta do cliente" nunca deve ser colocada aqui.
 const ID_CLIENTE_GOOGLE = '444782010177-krl01r9u6jr170tqhltv1d9a1i4a65mr.apps.googleusercontent.com';
 
 // Permissão mínima: o app só enxerga os arquivos que ele mesmo criar no Drive.
-const PERMISSAO_GOOGLE = 'https://www.googleapis.com/auth/drive.file';
+const PERMISSAO_DRIVE = 'https://www.googleapis.com/auth/drive.file';
+// Só leitura, e só pedida por quem liga o Google Agenda.
+const PERMISSOES_AGENDA = ['https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+  'https://www.googleapis.com/auth/calendar.events.readonly'];
+
+const DRIVE = 'https://www.googleapis.com/drive/v3/files';
+const ENVIO_DRIVE = 'https://www.googleapis.com/upload/drive/v3/files';
+const CHAVE_CONTA = 'inteira-conta';
+const CHAVE_SINCRONIZADO = 'inteira-sincronizado';
+const CHAVE_PENDENTE = 'inteira-pendente';
+const CHAVE_AGENDA = 'inteira-agenda-google';
 
 let carregandoGoogle = null;
+let autorizacao = null; // dura cerca de 1 hora e nunca é gravada no aparelho
+let sincronizando = false;
+let sincronizarDeNovo = false;
+let relogioSincronizar;
+let problemaSincronizar = '';
 
-// O programa do Google só é baixado quando a pessoa abre as Configurações.
+function lerGuardado(chave) {
+  try { return localStorage.getItem(chave); } catch (erro) { return null; }
+}
+function guardar(chave, valor) {
+  try { localStorage.setItem(chave, valor); } catch (erro) { /* sem espaço: não é essencial */ }
+}
+
+function lerConta() {
+  try { return JSON.parse(lerGuardado(CHAVE_CONTA)); } catch (erro) { return null; }
+}
+function conectado() { return Boolean(autorizacao && Date.now() < autorizacao.ate); }
+function podeUsarGoogle() { return Boolean(ID_CLIENTE_GOOGLE) && location.protocol.startsWith('http'); }
+
+/* ---------- Entrar ---------- */
+
+// O programa do Google só é baixado quando a pessoa vai usar.
 function carregarGoogle() {
   if (!carregandoGoogle) {
     carregandoGoogle = new Promise((pronto, falhar) => {
@@ -28,82 +58,400 @@ function carregarGoogle() {
   return carregandoGoogle;
 }
 
-function abertoPelaTelaDeInicio() {
-  return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-}
-
-function configGoogle() {
-  const semEndereco = !location.protocol.startsWith('http');
-  const resultado = criar('p', { role: 'status' });
-  const entrar = botao('Entrar com o Google', 'principal', () => pedirLogin(resultado));
-  const c = cartao('Google (teste)', null,
-    criar('p', { texto: 'Aqui testamos só o login. Seus dados continuam apenas neste aparelho.' }),
-    criar('p', { classe: 'detalhe', texto: 'Aberto pela tela de início: ' + (abertoPelaTelaDeInicio() ? 'sim' : 'não') }),
-    entrar, resultado);
-
-  if (!ID_CLIENTE_GOOGLE || semEndereco) {
-    entrar.disabled = true;
-    resultado.textContent = 'O login ainda não foi configurado.';
-    return c;
+// A janela do Google precisa abrir na hora do toque, por isso o programa já deve estar carregado.
+function conectar() {
+  if (!window.google || !google.accounts) {
+    carregarGoogle().then(() => mostrarAviso('Pronto. Toque em Conectar de novo.'))
+      .catch(() => mostrarAviso('Sem conexão com o Google agora. O app continua funcionando.'));
+    return;
   }
-  // O botão só libera com tudo carregado: a janela precisa abrir na hora do toque.
-  entrar.disabled = true;
-  resultado.textContent = 'Preparando...';
-  carregarGoogle().then(() => {
-    entrar.disabled = false;
-    resultado.textContent = '';
-  }).catch(() => {
-    resultado.textContent = 'Sem conexão com o Google agora. O resto do app funciona normalmente. ' +
-      'Para tentar de novo, saia das Configurações e volte.';
-  });
-  return c;
-}
-
-function pedirLogin(resultado) {
+  const conta = lerConta();
+  const querAgenda = lerConfig('agendaGoogle', false);
   const erros = {
     popup_failed_to_open: 'A janela do Google não abriu.',
     popup_closed: 'A janela do Google foi fechada antes de terminar.',
     access_denied: 'A permissão não foi dada.'
   };
-  const mostrarErro = codigo => {
-    resultado.textContent = (erros[codigo] || 'Não deu certo.') + ' (código: ' + codigo + ')';
-  };
-  resultado.textContent = 'Esperando a janela do Google...';
+  const mostrarErro = codigo => avisarSituacao((erros[codigo] || 'Não deu certo.') + ' Tente de novo. (código: ' + codigo + ')');
   try {
     google.accounts.oauth2.initTokenClient({
       client_id: ID_CLIENTE_GOOGLE,
-      scope: PERMISSAO_GOOGLE,
+      scope: [PERMISSAO_DRIVE, ...(querAgenda ? PERMISSOES_AGENDA : [])].join(' '),
+      login_hint: conta ? conta.email : undefined,
       callback: resposta => {
-        if (resposta.error) mostrarErro(resposta.error);
-        else if (!google.accounts.oauth2.hasGrantedAllScopes(resposta, PERMISSAO_GOOGLE)) {
-          resultado.textContent = 'Você entrou, mas faltou marcar a permissão do Drive. Tente de novo e marque a caixinha.';
-        } else conferirConta(resposta.access_token, resultado);
+        if (resposta.error) { mostrarErro(resposta.error); return; }
+        if (!google.accounts.oauth2.hasGrantedAllScopes(resposta, PERMISSAO_DRIVE)) {
+          avisarSituacao('Faltou marcar a permissão do Drive. Toque em Conectar e marque a caixinha.');
+          return;
+        }
+        autorizacao = {
+          chave: resposta.access_token,
+          ate: Date.now() + (Number(resposta.expires_in) - 60) * 1000,
+          agenda: google.accounts.oauth2.hasGrantedAllScopes(resposta, ...PERMISSOES_AGENDA)
+        };
+        conferirConta();
       },
       error_callback: erro => mostrarErro(erro.type)
-    }).requestAccessToken();
+    }).requestAccessToken({ prompt: conta ? '' : 'select_account' });
   } catch (erro) {
     mostrarErro('erro_ao_abrir');
   }
 }
 
-// Pergunta ao Drive de quem é a conta, para provar que o acesso funciona.
-// A autorização é usada só aqui e não fica guardada.
-async function conferirConta(autorizacao, resultado) {
-  resultado.textContent = 'Conferindo o acesso ao Drive...';
+// Os dados do aparelho pertencem a uma conta. Nunca mistura com os de outra.
+async function conferirConta() {
+  avisarSituacao('Conferindo a conta...');
+  let pessoa;
   try {
-    const resposta = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress)', {
-      headers: { Authorization: 'Bearer ' + autorizacao }
-    });
-    if (!resposta.ok) {
-      resultado.textContent = 'O login funcionou, mas o Drive não respondeu (código: ' + resposta.status + ').' +
-        (resposta.status === 403 ? ' Confira se a Google Drive API foi ativada.' : '');
-      return;
-    }
-    const { user } = await resposta.json();
-    const agora = new Date();
-    resultado.textContent = 'Funcionou! Conta: ' + (user.emailAddress || user.displayName) +
-      ', às ' + horaCurta(doisDigitos(agora.getHours()) + ':' + doisDigitos(agora.getMinutes())) + '.';
+    pessoa = (await (await pedir('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,permissionId)')).json()).user;
   } catch (erro) {
-    resultado.textContent = 'O login funcionou, mas a conexão com o Drive falhou. Tente de novo.';
+    autorizacao = null;
+    avisarSituacao(textoDoErro(erro));
+    return;
   }
+  const conta = lerConta();
+  if (conta && conta.id === pessoa.permissionId) { sincronizar(); return; }
+  if (conta) {
+    autorizacao = null;
+    avisarSituacao('Você escolheu outra conta. Nada foi enviado.');
+    const janela = abrirJanela('Esta é outra conta',
+      criar('p', { texto: 'Os dados deste aparelho são de ' + conta.email + ', e você escolheu ' + pessoa.emailAddress + '. Nada foi enviado nem misturado.' }),
+      criar('p', { texto: 'Para usar a outra conta aqui, primeiro saia da atual.' }),
+      botao('Sair de ' + conta.email, 'suave', () => { janela.close(); confirmarSaida(); }),
+      botao('Voltar', 'link', () => janela.close()));
+    return;
+  }
+  const temDados = Object.keys(FORMATOS).some(c => c !== 'configuracoes' && dados[c].length);
+  let confirmou = false;
+  const janela = abrirJanela('Usar esta conta?',
+    criar('p', { classe: 'forte', texto: pessoa.emailAddress }),
+    criar('p', { texto: temDados
+      ? 'O que está neste aparelho será juntado ao que já existir no Drive dessa conta. Antes, o app guarda sozinho uma cópia de como está agora.'
+      : 'Seus dados vão ficar num arquivo na pasta Inteira do seu Google Drive.' }),
+    botao('Conectar e sincronizar', 'principal', async () => {
+      confirmou = true;
+      janela.close();
+      try {
+        await guardarNoBanco('copias', 'antes', { em: hoje(), texto: textoDoBackup(await fotosParaBackup()) });
+      } catch (erro) {
+        autorizacao = null;
+        avisarSituacao('Não consegui fazer a cópia de segurança, então não sincronizei. Exporte um backup e tente de novo.');
+        return;
+      }
+      guardar(CHAVE_CONTA, JSON.stringify({ id: pessoa.permissionId, email: pessoa.emailAddress }));
+      sincronizar();
+    }),
+    temDados ? botao('Exportar backup antes', 'suave', exportarBackup) : null,
+    botao('Agora não', 'link', () => janela.close()));
+  janela.addEventListener('close', () => {
+    if (confirmou) return;
+    autorizacao = null;
+    avisarSituacao('');
+  });
+}
+
+/* ---------- Conversa com o Google ---------- */
+
+async function pedir(endereco, opcoes) {
+  const o = opcoes || {};
+  const resposta = await fetch(endereco, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + (autorizacao ? autorizacao.chave : '') } });
+  if (resposta.ok) return resposta;
+  if (resposta.status === 401) autorizacao = null;
+  const erro = new Error('google');
+  erro.codigo = resposta.status;
+  throw erro;
+}
+
+function textoDoErro(erro) {
+  if (erro.amigavel) return erro.message;
+  if (erro.codigo === 401) return 'A autorização do Google terminou. Toque em Conectar.';
+  if (erro.codigo === 403) return 'O Google não autorizou (código 403). Confira as permissões e tente de novo.';
+  if (erro.codigo) return 'O Google não respondeu bem (código ' + erro.codigo + '). Tente de novo mais tarde.';
+  return 'Sem conexão. Está tudo guardado neste aparelho.';
+}
+
+function erroAmigavel(texto) {
+  const erro = new Error(texto);
+  erro.amigavel = true;
+  return erro;
+}
+
+async function listarDoDrive(tipo, campos) {
+  const arquivos = [];
+  let pagina = '';
+  do {
+    const busca = new URLSearchParams({ q: "appProperties has { key='inteira' and value='" + tipo + "' } and trashed = false",
+      orderBy: 'createdTime', pageSize: '1000', spaces: 'drive', fields: 'nextPageToken,files(' + campos + ')' });
+    if (pagina) busca.set('pageToken', pagina);
+    const lido = await (await pedir(DRIVE + '?' + busca)).json();
+    arquivos.push(...(lido.files || []));
+    pagina = lido.nextPageToken;
+  } while (pagina);
+  return arquivos;
+}
+
+async function criarNoDrive(informacoes, tipo, conteudo) {
+  const corte = 'inteira' + Math.random().toString(36).slice(2);
+  const corpo = new Blob(['--' + corte + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n', JSON.stringify(informacoes),
+    '\r\n--' + corte + '\r\nContent-Type: ' + tipo + '\r\n\r\n', conteudo, '\r\n--' + corte + '--']);
+  return (await pedir(ENVIO_DRIVE + '?uploadType=multipart&fields=id', {
+    method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + corte }, body: corpo
+  })).json();
+}
+
+async function pastaNoDrive() {
+  const [pasta] = await listarDoDrive('pasta', 'id');
+  if (pasta) return pasta.id;
+  const nova = await pedir(DRIVE + '?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Inteira', mimeType: 'application/vnd.google-apps.folder', appProperties: { inteira: 'pasta' } }) });
+  return (await nova.json()).id;
+}
+
+/* ---------- Sincronizar ---------- */
+
+// Chamada toda vez que algo é salvo. Se estiver conectado, envia depois de alguns segundos.
+function agendarSincronizacao() {
+  if (!lerConta()) return;
+  guardar(CHAVE_PENDENTE, '1');
+  clearTimeout(relogioSincronizar);
+  if (conectado()) relogioSincronizar = setTimeout(sincronizar, 4000);
+}
+
+async function sincronizar() {
+  if (!conectado() || !lerConta()) return;
+  if (sincronizando) { sincronizarDeNovo = true; return; }
+  sincronizando = true;
+  sincronizarDeNovo = false;
+  clearTimeout(relogioSincronizar);
+  avisarSituacao('');
+  let mudou = false;
+  try {
+    mudou = await trocarDados();
+    guardar(CHAVE_SINCRONIZADO, new Date().toISOString());
+    if (await trocarFotos()) mudou = true;
+    if (lerConfig('agendaGoogle', false) && autorizacao && autorizacao.agenda) {
+      await buscarAgendaGoogle();
+      mudou = true;
+    }
+  } catch (erro) {
+    problemaSincronizar = textoDoErro(erro);
+    mudou = true; // algo pode ter chegado antes do erro
+  }
+  sincronizando = false;
+  if (mudou && !estaOcupada()) desenhar();
+  else atualizarSituacao();
+  if (sincronizarDeNovo) agendarSincronizacao();
+}
+
+// Baixa, junta com o que está aqui e, se faltar algo no Drive, envia.
+async function trocarDados(tentativa) {
+  const vez = tentativa || 1;
+  const arquivos = await listarDoDrive('dados', 'id,version');
+  const desde = lerGuardado(CHAVE_SINCRONIZADO);
+  const antes = JSON.stringify(dados);
+  const naoEntendidos = [];
+  let precisaEnviar = arquivos.length !== 1;
+  for (const arquivo of arquivos) {
+    const lido = lerBackup(await (await pedir(DRIVE + '/' + arquivo.id + '?alt=media')).text());
+    if (lido.erro) {
+      throw erroAmigavel(lido.erro.includes('mais nova') ? 'O outro aparelho está com uma versão mais nova do app. Feche e abra o app aqui para atualizar.'
+        : 'O arquivo do Drive está com problema. Não mudei nada nele nem aqui.');
+    }
+    if (juntarBackup(lido.colecoes, true, desde) < 0) throw erroAmigavel('Faltou espaço neste aparelho para sincronizar.');
+    if (temNovidade(lido.colecoes)) precisaEnviar = true;
+    naoEntendidos.push(lido.recusados);
+  }
+  if (precisaEnviar) {
+    // Se outro aparelho enviou neste meio tempo, começa de novo.
+    if (arquivos.length && vez < 3) {
+      const agora = await (await pedir(DRIVE + '/' + arquivos[0].id + '?fields=version')).json();
+      if (agora.version !== arquivos[0].version) return (await trocarDados(vez + 1)) || antes !== JSON.stringify(dados);
+    }
+    const tudo = JSON.parse(textoDoBackup());
+    // Registros que este app não entendeu voltam como estavam, para não sumirem do Drive.
+    naoEntendidos.forEach(r => Object.keys(r).forEach(c => {
+      const daqui = new Set(tudo[c].map(x => x.id));
+      tudo[c].push(...r[c].filter(x => !x || !daqui.has(x.id)));
+    }));
+    const texto = JSON.stringify(tudo);
+    const pendente = lerGuardado(CHAVE_PENDENTE);
+    guardar(CHAVE_PENDENTE, '');
+    try {
+      if (arquivos.length) {
+        await pedir(ENVIO_DRIVE + '/' + arquivos[0].id + '?uploadType=media', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: texto });
+      } else {
+        await criarNoDrive({ name: 'inteira-dados.json', parents: [await pastaNoDrive()], appProperties: { inteira: 'dados' } }, 'application/json', texto);
+      }
+    } catch (erro) {
+      guardar(CHAVE_PENDENTE, pendente || '1');
+      throw erro;
+    }
+    // Se dois aparelhos criaram o arquivo ao mesmo tempo, os repetidos (já juntados) vão para a lixeira.
+    for (const repetido of arquivos.slice(1)) {
+      await pedir(DRIVE + '/' + repetido.id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{"trashed":true}' });
+    }
+  } else guardar(CHAVE_PENDENTE, '');
+  return antes !== JSON.stringify(dados);
+}
+
+function temNovidade(doDrive) {
+  return Object.keys(FORMATOS).some(c => {
+    const la = new Map(doDrive[c].map(r => [r.id, r.atualizadoEm]));
+    return dados[c].some(r => !la.has(r.id) || r.atualizadoEm > la.get(r.id));
+  });
+}
+
+async function trocarFotos() {
+  const fotos = listar('fotos');
+  if (!fotos.length) return false;
+  const aqui = new Set(await chavesDoBanco('fotos'));
+  const la = new Map((await listarDoDrive('foto', 'id,appProperties')).map(a => [a.appProperties.foto, a.id]));
+  const enviar = fotos.filter(f => aqui.has(f.id) && !la.has(f.id));
+  const pasta = enviar.length ? await pastaNoDrive() : '';
+  for (const f of enviar) {
+    await criarNoDrive({ name: 'foto-' + f.id + '.jpg', parents: [pasta], appProperties: { inteira: 'foto', foto: f.id } }, 'image/jpeg', await lerFoto(f.id));
+  }
+  const baixar = fotos.filter(f => !aqui.has(f.id) && la.has(f.id));
+  for (const f of baixar) await guardarFoto(f.id, await (await pedir(DRIVE + '/' + la.get(f.id) + '?alt=media')).blob());
+  return baixar.length > 0;
+}
+
+/* ---------- Google Agenda ---------- */
+// Fica uma cópia só neste aparelho, para ver sem internet. Ela não vai para o backup nem para o Drive.
+
+function lerAgendaGoogle() {
+  if (!lerConfig('agendaGoogle', false)) return { eventos: [] };
+  try { return JSON.parse(lerGuardado(CHAVE_AGENDA)) || { eventos: [] }; } catch (erro) { return { eventos: [] }; }
+}
+
+async function buscarAgendaGoogle() {
+  const raiz = 'https://www.googleapis.com/calendar/v3/';
+  const de = somarMeses(mesDe(hoje()), -1);
+  const ate = somarMeses(mesDe(hoje()), 5); // até o fim do mês anterior a este
+  const agendas = (await (await pedir(raiz + 'users/me/calendarList?maxResults=250&fields=items(id,selected)')).json()).items || [];
+  const eventos = new Map();
+  for (const agenda of agendas.filter(a => a.selected)) {
+    let pagina = '';
+    do {
+      const busca = new URLSearchParams({ singleEvents: 'true', maxResults: '2500',
+        timeMin: new Date(de + '-01T00:00:00').toISOString(), timeMax: new Date(ate + '-01T00:00:00').toISOString(),
+        fields: 'nextPageToken,items(id,status,summary,start,end,transparency,attendees(self,responseStatus))' });
+      if (pagina) busca.set('pageToken', pagina);
+      const lido = await (await pedir(raiz + 'calendars/' + encodeURIComponent(agenda.id) + '/events?' + busca)).json();
+      (lido.items || []).forEach(e => { const pronto = lerEvento(e); if (pronto) eventos.set(pronto.id, pronto); });
+      pagina = lido.nextPageToken;
+    } while (pagina);
+  }
+  guardar(CHAVE_AGENDA, JSON.stringify({ de, ate, eventos: [...eventos.values()] }));
+}
+
+// Deixa só o que a tela usa: nada de convidados, links ou descrições.
+function lerEvento(e) {
+  if (e.status === 'cancelled' || !e.start || !e.end) return null;
+  if ((e.attendees || []).some(a => a.self && a.responseStatus === 'declined')) return null;
+  const titulo = e.summary || 'Ocupado';
+  const livre = e.transparency === 'transparent';
+  if (e.start.date) return { id: e.id, titulo, livre, diaTodo: true, data: e.start.date, ultimo: somarDias(e.end.date, -1), inicio: '', fim: '' };
+  const a = new Date(e.start.dateTime);
+  const b = new Date(e.end.dateTime);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return null;
+  const hora = d => doisDigitos(d.getHours()) + ':' + doisDigitos(d.getMinutes());
+  return { id: e.id, titulo, livre, diaTodo: false, data: dataParaTexto(a), ultimo: dataParaTexto(b), inicio: hora(a), fim: hora(b) };
+}
+
+/* ---------- O que aparece na tela ---------- */
+
+function textoDaSincronizacao() {
+  if (sincronizando) return 'Sincronizando...';
+  const quando = lerGuardado(CHAVE_SINCRONIZADO);
+  if (!quando) return 'Ainda não sincronizou.';
+  const d = new Date(quando);
+  const dia = dataParaTexto(d);
+  const quandoFoi = dia === hoje() ? 'hoje' : dia === somarDias(hoje(), -1) ? 'ontem' : dataCurta(dia);
+  return 'Última sincronização: ' + quandoFoi + ' às ' + horaCurta(doisDigitos(d.getHours()) + ':' + doisDigitos(d.getMinutes())) +
+    (lerGuardado(CHAVE_PENDENTE) ? '. Há mudanças para enviar.' : '.');
+}
+
+function avisarSituacao(texto) {
+  problemaSincronizar = texto;
+  atualizarSituacao();
+}
+
+function atualizarSituacao() {
+  document.querySelectorAll('.situacao-sincronizar').forEach(el => el.replaceWith(situacaoSincronizar()));
+}
+
+// Aparece no Hoje (depois que a pessoa conectou a conta), na Agenda e nas Configurações.
+function situacaoSincronizar() {
+  const conta = lerConta();
+  return criar('div', { classe: 'situacao-sincronizar', role: 'status' },
+    criar('span', { classe: 'cresce detalhe' },
+      conta ? criar('span', { texto: textoDaSincronizacao() }) : null,
+      problemaSincronizar ? criar('span', { classe: 'quebra', texto: problemaSincronizar }) : null),
+    conta ? (conectado() ? criar('button', { type: 'button', classe: 'atalho', texto: 'Sincronizar', disabled: sincronizando, aoClicar: sincronizar })
+      : criar('button', { type: 'button', classe: 'atalho', texto: 'Conectar', aoClicar: conectar })) : null);
+}
+
+function configGoogle() {
+  const conta = lerConta();
+  if (!podeUsarGoogle()) {
+    return cartao('Celular e iPad juntos', null, criar('p', { classe: 'detalhe', texto: 'A sincronização só funciona no endereço publicado do app.' }));
+  }
+  carregarGoogle().catch(() => {});
+  return cartao('Celular e iPad juntos', null,
+    conta ? criar('p', { texto: 'Conta: ' + conta.email })
+      : criar('p', { texto: 'Entre com o Google para ver os mesmos dados nos dois aparelhos. Eles ficam num arquivo no seu Drive, e o app não enxerga seus outros arquivos.' }),
+    situacaoSincronizar(),
+    conta ? null : botao('Entrar com o Google', 'principal', conectar),
+    conta ? linhaMarcar('Mostrar meu Google Agenda', lerConfig('agendaGoogle', false), ligarAgendaGoogle, null, 'sem-risco') : null,
+    conta ? criar('p', { classe: 'detalhe', texto: 'A autorização do Google dura cerca de 1 hora. Depois disso, o app segue funcionando e guarda tudo aqui até você tocar em Conectar.' }) : null,
+    conta ? botao('Sair desta conta', 'perigo', confirmarSaida) : null);
+}
+
+function ligarAgendaGoogle(ligar) {
+  salvarConfig('agendaGoogle', ligar);
+  if (!ligar) {
+    try { localStorage.removeItem(CHAVE_AGENDA); } catch (erro) { /* já não existe */ }
+    desenhar();
+  } else if (autorizacao && autorizacao.agenda) sincronizar();
+  else conectar(); // abre a janela para pedir a permissão de leitura
+}
+
+function confirmarSaida() {
+  const pendente = lerGuardado(CHAVE_PENDENTE);
+  const janela = abrirJanela('Sair desta conta?',
+    criar('p', { texto: 'O app vai apagar os dados deste aparelho. O que já foi sincronizado continua no seu Google Drive.' }),
+    pendente ? criar('p', { classe: 'erro', texto: 'Há mudanças que ainda não foram enviadas. Sincronize ou exporte um backup antes.' }) : null,
+    botao('Exportar backup', 'suave', exportarBackup),
+    botao('Sair e limpar este aparelho', 'perigo', async () => {
+      if (!await limparAparelho()) return;
+      janela.close();
+      irPara('hoje');
+    }),
+    botao('Cancelar', 'link', () => janela.close()));
+}
+
+// Apaga tudo deste aparelho. Não mexe no Drive.
+async function limparAparelho() {
+  clearTimeout(relogioSincronizar);
+  if (sincronizando) { mostrarAviso('Espere a sincronização terminar.'); return false; }
+  try {
+    await limparBanco();
+    Object.keys(localStorage).filter(k => k.startsWith('inteira-')).forEach(k => localStorage.removeItem(k));
+  } catch (erro) {
+    mostrarAviso('Não consegui apagar.');
+    return false;
+  }
+  autorizacao = null;
+  problemaSincronizar = '';
+  carregarDados();
+  return true;
+}
+
+// Ao voltar para o app, atualiza se a autorização ainda vale.
+function prepararGoogle() {
+  if (!podeUsarGoogle()) return;
+  if (lerConta()) carregarGoogle().catch(() => {});
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (lerGuardado(CHAVE_PENDENTE)) sincronizar(); } else sincronizar(); });
+  window.addEventListener('online', sincronizar);
 }

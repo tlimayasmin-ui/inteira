@@ -5,7 +5,7 @@
 function telaBoasVindas(passo) {
   const terminar = destino => {
     salvarConfig('boasVindas', true);
-    irPara(destino || 'hoje', destino ? 'config-manha' : '');
+    irPara(destino ? 'configuracoes' : 'hoje', destino);
   };
   const pular = botao('Pular', 'link', () => terminar());
   const pontos = criar('div', { classe: 'pontos', role: 'img', 'aria-label': 'Passo ' + passo + ' de 3' },
@@ -23,6 +23,7 @@ function telaBoasVindas(passo) {
         if (nome.value.trim()) salvarConfig('nome', nome.value.trim());
         seguir(2);
       } }, campo('Como podemos chamar você?', nome), botao('Continuar', 'principal')),
+      podeUsarGoogle() ? botao('Já uso em outro aparelho', 'suave', () => terminar('config-google')) : null,
       botao('Já tenho um backup', 'suave', () => importarBackup(() => terminar())),
       pular);
   }
@@ -38,7 +39,7 @@ function telaBoasVindas(passo) {
   return montar(
     criar('h1', { texto: 'Tudo pronto', tabindex: '-1' }),
     criar('p', { texto: 'Se quiser, comece pela sua manhã: os pequenos passos que você faz ao acordar. Um ou dois já bastam.' }),
-    botao('Montar minha manhã', 'principal', () => terminar('configuracoes')),
+    botao('Montar minha manhã', 'principal', () => terminar('config-manha')),
     botao('Ir para o Hoje', 'suave', () => terminar()));
 }
 
@@ -60,10 +61,22 @@ function telaConfiguracoes() {
       botaoIcone('voltar', 'Voltar para o Hoje', () => irPara('hoje')),
       criar('div', { classe: 'cresce' }, criar('h1', { texto: 'Configurações', tabindex: '-1' }))),
     criar('div', { classe: 'colunas' },
-      criar('div', { classe: 'coluna' }, configVoce(), configManha(), configMedida(), configFinancas()),
+      criar('div', { classe: 'coluna' }, configVoce(), configManha(), configFinancas(), configSaude(), configEstudos()),
       criar('div', { classe: 'coluna' },
-        configCompromissos('trabalho'), configCompromissos('compromisso'), configBackup(), configGoogle(), configApagar()))
+        configCompromissos('trabalho'), configCompromissos('compromisso'), configTreino(), configMedida(), comId(configGoogle(), 'config-google'), configBackup(), configApagar()))
   ];
+}
+
+function comId(el, id) {
+  el.id = id;
+  return el;
+}
+
+function configSaude() {
+  if (!areasAtivas().includes('saude')) return null;
+  const remedios = listar('remedios');
+  return cartao('Remédios', botaoMais('Novo remédio', () => formularioRemedio(null)),
+    remedios.length ? remedios.map(r => itemDeConfig(r.nome, 'Avisa quando restarem ' + emNumero(r.avisarCom), () => formularioRemedio(r))) : vazio('Nada por aqui ainda.'));
 }
 
 function configVoce() {
@@ -159,14 +172,36 @@ function lerUltimoBackup() {
 function configBackup() {
   const ultimo = lerUltimoBackup();
   return cartao('Backup', null,
-    criar('p', { texto: 'Seus dados ficam só neste aparelho. Guarde uma cópia de vez em quando, num lugar seguro: o arquivo pode ser lido por quem o abrir.' }),
+    criar('p', { texto: (lerConta() ? 'Mesmo sincronizando, vale guardar' : 'Seus dados ficam só neste aparelho. Guarde') + ' uma cópia de vez em quando, num lugar seguro: o arquivo pode ser lido por quem o abrir.' }),
     criar('p', { classe: 'detalhe', texto: ultimo ? 'Último backup: ' + dataCurta(ultimo) : 'Você ainda não fez backup.' }),
     botao('Exportar backup', 'principal', exportarBackup),
-    botao('Importar backup', 'suave', () => importarBackup(desenhar)));
+    botao('Importar backup', 'suave', () => importarBackup(desenhar)), copiaAutomatica());
+}
+
+// A cópia que o app guardou sozinho antes da primeira sincronização.
+function copiaAutomatica() {
+  const lugar = criar('div');
+  lerDoBanco('copias', 'antes').then(copia => {
+    if (copia) lugar.append(botao('Exportar a cópia de ' + dataCurta(copia.em), 'link', () => entregarArquivo(copia.texto, 'inteira-copia-' + copia.em + '.json')));
+  }).catch(() => {});
+  return lugar;
 }
 
 async function exportarBackup() {
-  const arquivo = new File([textoDoBackup()], 'inteira-backup-' + hoje() + '.json', { type: 'application/json' });
+  let fotos;
+  try { fotos = await fotosParaBackup(); } catch (erro) {
+    mostrarAviso('Não consegui ler as fotos. O backup não foi feito.');
+    return;
+  }
+  if (!await entregarArquivo(textoDoBackup(fotos), 'inteira-backup-' + hoje() + '.json')) return;
+  try { localStorage.setItem(CHAVE_ULTIMO_BACKUP, hoje()); } catch (erro) { /* só a data do backup */ }
+  mostrarAviso('Backup exportado');
+  if (telaAtual() === 'configuracoes' && !document.querySelector('dialog')) desenhar();
+}
+
+// Devolve falso se a pessoa desistiu.
+async function entregarArquivo(texto, nome) {
+  const arquivo = new File([texto], nome, { type: 'application/json' });
   // No iPad e no iPhone, abre a janela de compartilhar (Salvar em Arquivos).
   const aparelhoApple = /iPad|iPhone/.test(navigator.userAgent) ||
     (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1);
@@ -176,7 +211,7 @@ async function exportarBackup() {
       await navigator.share({ files: [arquivo] });
       compartilhado = true;
     } catch (erro) {
-      if (erro.name === 'AbortError') return; // a pessoa desistiu
+      if (erro.name === 'AbortError') return false;
     }
   }
   if (!compartilhado) {
@@ -187,9 +222,7 @@ async function exportarBackup() {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(endereco), 60000);
   }
-  try { localStorage.setItem(CHAVE_ULTIMO_BACKUP, hoje()); } catch (erro) { /* só a data do backup */ }
-  mostrarAviso('Backup exportado');
-  if (telaAtual() === 'configuracoes') desenhar();
+  return true;
 }
 
 function importarBackup(aoTerminar) {
@@ -211,12 +244,14 @@ function importarBackup(aoTerminar) {
         backup.total + (backup.total === 1 ? ' registro.' : ' registros.') }),
       criar('p', { texto: 'Ele será somado ao que já está aqui. Se o mesmo item existir nos dois, fica a versão mais recente.' }),
       backup.ignorados ? criar('p', { classe: 'erro', texto: backup.ignorados + ' com problema não serão importados.' }) : null,
-      botao('Importar', 'principal', () => {
+      botao('Importar', 'principal', async () => {
         const mudancas = juntarBackup(backup.colecoes);
         janela.close();
         if (mudancas < 0) return; // o aviso de erro já apareceu
+        let fotosOk = true;
+        try { await fotosDoBackup(backup.fotosArquivos); } catch (erro) { fotosOk = false; }
         aoTerminar();
-        mostrarAviso(mudancas ? 'Backup importado' : 'Tudo deste backup já estava aqui');
+        mostrarAviso(!fotosOk ? 'Backup importado, mas algumas fotos não entraram' : mudancas ? 'Backup importado' : 'Tudo deste backup já estava aqui');
       }),
       botao('Cancelar', 'link', () => janela.close()));
   });
@@ -225,20 +260,14 @@ function importarBackup(aoTerminar) {
 
 function configApagar() {
   return cartao('Começar do zero', null,
-    criar('p', { classe: 'detalhe', texto: 'Apaga tudo o que está no app neste aparelho.' }),
+    criar('p', { classe: 'detalhe', texto: 'Apaga tudo o que está no app neste aparelho.' + (lerConta() ? ' O arquivo no seu Google Drive continua lá.' : '') }),
     botao('Apagar tudo', 'perigo', () => {
       const janela = abrirJanela('Apagar tudo deste aparelho?',
         criar('p', { texto: 'Não dá para desfazer. Se quiser guardar seus dados, exporte um backup antes.' }),
         botao('Exportar backup', 'suave', exportarBackup),
-        botao('Apagar tudo', 'perigo', () => {
-          try {
-            Object.keys(localStorage).filter(k => k.startsWith('inteira-')).forEach(k => localStorage.removeItem(k));
-          } catch (erro) {
-            mostrarAviso('Não consegui apagar.');
-            return;
-          }
+        botao('Apagar tudo', 'perigo', async () => {
+          if (!await limparAparelho()) return;
           janela.close();
-          carregarDados();
           irPara('hoje');
         }),
         botao('Cancelar', 'link', () => janela.close()));

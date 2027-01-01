@@ -167,7 +167,7 @@ function excluirComDesfazer(colecao, id, texto) {
 /* ---------- Menu e telas ---------- */
 
 function telaAtual() {
-  const pedida = location.hash.slice(1);
+  const pedida = location.hash.slice(1).split('/')[0];
   if (pedida === 'configuracoes' || areasAtivas().includes(pedida)) return pedida;
   return 'hoje';
 }
@@ -191,12 +191,8 @@ function mostrarPartes(partes) {
   document.getElementById('conteudo').replaceChildren(...partes.filter(Boolean));
 }
 
-function telaEmPreparo(area) {
-  return [cabecalho('', NOMES_AREAS[area], false),
-    criar('section', { classe: 'cartao centro' },
-      criar('div', { classe: 'icone-grande' }, icone(area)),
-      vazio('Nada por aqui ainda. Esta área está sendo preparada com carinho.'))];
-}
+const TELAS = { hoje: () => telaHoje(), configuracoes: () => telaConfiguracoes(), agenda: () => telaAgenda(), financas: () => telaFinancas(),
+  treino: () => telaTreino(), saude: () => telaSaude(), estudos: () => telaEstudos() };
 
 let desenhadoEm = '';
 
@@ -214,8 +210,8 @@ function desenhar() {
   }
   const tela = telaAtual();
   document.body.dataset.area = tela === 'configuracoes' ? 'hoje' : tela;
-  mostrarPartes(tela === 'hoje' ? telaHoje() : tela === 'configuracoes' ? telaConfiguracoes() :
-    tela === 'financas' ? telaFinancas() : telaEmPreparo(tela));
+  if (tela !== 'estudos') sairDeEstudos();
+  mostrarPartes(TELAS[tela]());
   desenharMenu();
 }
 
@@ -229,10 +225,14 @@ function desenharMenu() {
 
 /* ---------- Início ---------- */
 
+// Com uma janela aberta ou alguém escrevendo, a tela não pode ser redesenhada sozinha.
+function estaOcupada() {
+  return Boolean(document.querySelector('dialog') || document.activeElement.matches('textarea, input:not([type=checkbox])'));
+}
+
 // Se virou o dia ou mudou o período, atualiza (sem atrapalhar quem está escrevendo).
 function atualizarSeMudou() {
-  const escrevendo = document.querySelector('dialog') || document.activeElement.matches('input[type=text]');
-  if (document.hidden || escrevendo || !lerConfig('boasVindas', false)) return;
+  if (document.hidden || estaOcupada() || !lerConfig('boasVindas', false)) return;
   if (momento() !== desenhadoEm) desenhar();
 }
 
@@ -243,12 +243,14 @@ if (problemaAoAbrir) mostrarAviso(problemaAoAbrir);
 window.addEventListener('hashchange', abrirTela);
 document.addEventListener('visibilitychange', atualizarSeMudou);
 setInterval(atualizarSeMudou, 60000);
+window.addEventListener('pagehide', () => salvarPaginaAgora());
+prepararGoogle();
 
 // Se o app estiver aberto em outra aba, pega o que mudou lá.
 window.addEventListener('storage', e => {
   if (e.key !== CHAVE_DADOS && e.key !== null) return;
   carregarDados();
-  if (!document.querySelector('dialog')) desenhar();
+  if (!estaOcupada()) desenhar();
 });
 
 // Pede ao navegador para não apagar os dados sozinho.

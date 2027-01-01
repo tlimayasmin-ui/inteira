@@ -1,10 +1,11 @@
 // servico.js: guarda uma cópia do app no aparelho, para abrir sem internet.
 // Só guarda os arquivos do app e as letras (fontes). Nunca guarda dados da pessoa.
 
-const GUARDADOS = 'inteira-arquivos-3';
+const GUARDADOS = 'inteira-arquivos-4';
 const ARQUIVOS = [
   './', 'index.html', 'style.css', 'manifest.json',
-  'dados.js', 'google.js', 'financas-calculos.js', 'financas.js', 'caixinhas.js', 'compartilhadas.js', 'hoje.js', 'configuracoes.js', 'app.js',
+  'dados.js', 'banco.js', 'google.js', 'financas-calculos.js', 'financas.js', 'caixinhas.js', 'compartilhadas.js', 'hoje.js', 'agenda.js', 'saude.js', 'estudos.js',
+  'treino.js', 'planilha.js', 'corpo.js', 'configuracoes.js', 'app.js',
   'icones/icone.svg', 'icones/icone-180.png', 'icones/icone-192.png', 'icones/icone-512.png'
 ];
 

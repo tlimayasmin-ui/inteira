@@ -3,7 +3,7 @@
 
 const CHAVE_DADOS = 'inteira-dados';
 const CHAVE_ULTIMO_BACKUP = 'inteira-ultimo-backup';
-const VERSAO_DADOS = 3; // 2: Finanças. 3: caixinhas e contas compartilhadas
+const VERSAO_DADOS = 4; // 2: Finanças. 3: caixinhas e contas compartilhadas. 4: saúde, estudos e treino
 
 // Áreas do menu. "Hoje" aparece sempre e por isso não está nesta lista.
 const AREAS_MENU = ['agenda', 'financas', 'treino', 'saude', 'estudos'];
@@ -91,6 +91,15 @@ function ehSimNao(v) { return typeof v === 'boolean'; }
 function ehDiaSemana(v) { return Number.isInteger(v) && v >= 0 && v <= 6; }
 function ehDiaMes(v) { return Number.isInteger(v) && v >= 1 && v <= 31; }
 function ehMesOuVazio(v) { return v === '' || (ehTexto(v) && /^\d{4}-(0[1-9]|1[0-2])$/.test(v)); }
+function ehTextoOuNada(v) { return v === undefined || ehTexto(v); }
+function ehInteiro(v, de, ate) { return Number.isInteger(v) && v >= de && v <= ate; }
+function ehNumero(v) { return Number.isFinite(v) && v >= 0 && v < 1000000; }
+function ehLinkOuVazio(v) { return v === '' || (ehTexto(v) && /^https?:\/\/\S+$/i.test(v)); }
+function ehAtividade(a) {
+  return Boolean(a) && ehTexto(a.modalidade) && ehInteiro(a.minutos, 1, 1440) && (a.esforco === null || ehInteiro(a.esforco, 1, 10)) &&
+    ehTexto(a.lugar) && ehTexto(a.parte) && (a.distancia === null || ehNumero(a.distancia)) &&
+    Array.isArray(a.grupos) && a.grupos.every(ehTexto);
+}
 function ehCentavos(v) { return Number.isInteger(v) && v > 0 && v <= 99999999999; }
 
 // O formato de cada tipo de registro. Serve para recusar um backup estragado.
@@ -161,14 +170,54 @@ const FORMATOS = {
     data: ehData, // primeiro vencimento
     repete: v => v === 'mensal' || v === 'nao'
   },
-  regras: { palavra: ehTexto, categoria: ehTexto } // o que o app aprendeu quando a pessoa corrigiu
+  regras: { palavra: ehTexto, categoria: ehTexto }, // o que o app aprendeu quando a pessoa corrigiu
+
+  // Saúde
+  consultas: {
+    medico: ehTexto, motivo: ehTexto,
+    status: v => ['quero', 'agendada', 'feita'].includes(v),
+    data: v => v === '' || ehData(v),
+    hora: ehHoraOuVazio,
+    frequencia: v => ehInteiro(v, 0, 60) // de quantos em quantos meses (0 = não repete)
+  },
+  exames: { nome: ehTexto, area: ehTexto, tipo: v => ['sangue', 'imagem', 'outro'].includes(v), data: ehData, link: ehLinkOuVazio },
+  remedios: {
+    nome: ehTexto,
+    quantidade: ehNumero, // quantos tinha no dia da contagem
+    contadoEm: ehData,
+    dose: v => ehNumero(v) && v > 0,
+    periodo: v => v === 'dia' || v === 'semana',
+    avisarCom: ehNumero
+  },
+
+  // Estudos
+  cadernos: { nome: ehTexto, ordem: Number.isFinite },
+  temas: { nome: ehTexto, caderno: ehTexto, ordem: Number.isFinite },
+  paginas: { caderno: ehTexto, tema: ehTexto, titulo: ehTexto, data: ehData, texto: ehTexto },
+  fotos: { pagina: ehTexto }, // a imagem fica no banco de fotos, não aqui
+  tempos: { data: ehData, minutos: v => ehInteiro(v, 1, 1440) },
+
+  // Treino e corpo
+  modalidades: { nome: ehTexto, tipo: v => ['musculacao', 'cardio', 'outro'].includes(v), ordem: Number.isFinite },
+  treinos: { data: ehData, hora: ehHoraOuVazio, observacao: ehTexto, atividades: v => Array.isArray(v) && v.length > 0 && v.every(ehAtividade) },
+  medidas: {
+    data: ehData, hora: ehHoraOuVazio,
+    origem: v => v === 'balanca' || v === 'consultorio',
+    jejum: v => v === null || ehSimNao(v),
+    valores: v => Boolean(v) && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every(ehNumero),
+    observacoes: ehTexto, link: ehLinkOuVazio
+  },
+  metas: { medida: ehTexto, alvo: ehNumero, sentido: v => v === 'diminuir' || v === 'aumentar' }
 };
 
 function configuracaoValida(id, valor) {
   if (id === 'nome') return ehTexto(valor);
   if (id === 'areas') return Array.isArray(valor) && valor.every(a => AREAS_MENU.includes(a));
   if (id === 'diaMedida') return valor === null || ehDiaSemana(valor);
-  if (id === 'boasVindas') return ehSimNao(valor);
+  if (id === 'boasVindas' || id === 'agendaGoogle') return ehSimNao(valor);
+  if (id === 'metaTreino') return ehInteiro(valor, 0, 7);
+  if (id === 'parteCorpo') return ehTexto(valor);
+  if (id === 'fonteCaderno') return ['annie', 'caveat', 'simples'].includes(valor);
   return false;
 }
 
@@ -210,9 +259,11 @@ function carregarDados() {
   }
 }
 
-function gravarDados() {
+// "doDrive" é verdadeiro quando a mudança veio da sincronização e não precisa ser enviada de volta.
+function gravarDados(doDrive) {
   try {
     localStorage.setItem(CHAVE_DADOS, JSON.stringify(dados));
+    if (!doDrive) agendarSincronizacao();
     return true;
   } catch (erro) {
     mostrarAviso('Não consegui salvar neste aparelho. Exporte um backup em Configurações.');
@@ -253,6 +304,19 @@ function marcarExcluido(colecao, id, excluido) {
   registro.excluido = excluido;
   registro.atualizadoEm = new Date().toISOString();
   gravarDados();
+}
+
+// Sugestões iniciais só viram registro quando a pessoa muda ou apaga.
+function comIniciais(colecao, iniciais) {
+  const mexidas = new Set(dados[colecao].map(r => r.id));
+  return [...iniciais.filter(r => !mexidas.has(r.id)), ...listar(colecao)]
+    .sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome));
+}
+
+function excluirInicial(colecao, r, texto) {
+  const { id, criadoEm, atualizadoEm, excluido, ...campos } = r;
+  salvarRegistro(colecao, { id, ...campos }); // precisa existir para ser marcado como excluído
+  excluirComDesfazer(colecao, id, texto);
 }
 
 /* ---------- Configurações ---------- */
@@ -336,11 +400,11 @@ function preparosPara(data) {
 
 /* ---------- Backup ---------- */
 
-function textoDoBackup() {
-  return JSON.stringify({ ...dados, exportadoEm: new Date().toISOString() }, null, 2);
+function textoDoBackup(fotosArquivos) {
+  return JSON.stringify({ ...dados, versao: VERSAO_DADOS, exportadoEm: new Date().toISOString(), fotosArquivos }, null, 2);
 }
 
-// Lê o texto do arquivo. Devolve { erro } ou { colecoes, total, ignorados, exportadoEm }.
+// Lê o texto do arquivo. Devolve { erro } ou { colecoes, total, ignorados, recusados, exportadoEm, fotosArquivos }.
 function lerBackup(texto) {
   let lido;
   try { lido = JSON.parse(texto); } catch (erro) { lido = null; }
@@ -352,12 +416,14 @@ function lerBackup(texto) {
   }
   const agora = new Date().toISOString();
   const colecoes = {};
+  const recusados = {};
   let total = 0;
   let ignorados = 0;
   Object.keys(FORMATOS).forEach(c => {
     const todos = Array.isArray(lido[c]) ? lido[c] : [];
     colecoes[c] = todos.filter(r => registroValido(c, r));
-    ignorados += todos.length - colecoes[c].length;
+    recusados[c] = todos.filter(r => !colecoes[c].includes(r));
+    ignorados += recusados[c].length;
     total += colecoes[c].filter(r => !r.excluido).length;
     colecoes[c].forEach(r => {
       // Usa sempre o mesmo formato de data e não aceita data no futuro.
@@ -367,17 +433,27 @@ function lerBackup(texto) {
   });
   const data = ehTexto(lido.exportadoEm) && !Number.isNaN(Date.parse(lido.exportadoEm))
     ? dataCurta(dataParaTexto(new Date(lido.exportadoEm))) : '';
-  return { colecoes, total, ignorados, exportadoEm: data };
+  const fotosArquivos = lido.fotosArquivos && typeof lido.fotosArquivos === 'object' ? lido.fotosArquivos : {};
+  return { colecoes, total, ignorados, recusados, exportadoEm: data, fotosArquivos };
 }
 
 // Junta o backup com o que já existe. No mesmo item, vale a alteração mais recente.
-function juntarBackup(colecoes) {
+// Na sincronização, "desde" é a hora da última. Se a mesma página foi escrita nos dois
+// aparelhos depois disso, a versão que perde vira uma cópia, para nenhum texto sumir.
+function juntarBackup(colecoes, doDrive, desde) {
   const antes = JSON.stringify(dados);
   let mudancas = 0;
   Object.keys(FORMATOS).forEach(c => {
     const porId = new Map(dados[c].map(r => [r.id, r]));
+    const copiar = (perdeu, ganhou) => {
+      if (c !== 'paginas' || !desde || perdeu.excluido || perdeu.atualizadoEm <= desde || ganhou.texto.includes(perdeu.texto)) return;
+      const id = 'copia:' + perdeu.id + ':' + perdeu.atualizadoEm;
+      if (!porId.has(id)) porId.set(id, { ...perdeu, id, titulo: perdeu.titulo + ' (outra versão)' });
+    };
     colecoes[c].forEach(r => {
       const atual = porId.get(r.id);
+      if (atual && r.atualizadoEm > atual.atualizadoEm) copiar(atual, r);
+      if (atual && r.atualizadoEm < atual.atualizadoEm) copiar(r, atual);
       if (!atual || r.atualizadoEm > atual.atualizadoEm) {
         porId.set(r.id, r);
         mudancas++;
@@ -385,7 +461,7 @@ function juntarBackup(colecoes) {
     });
     dados[c] = [...porId.values()];
   });
-  if (!gravarDados()) {
+  if (!gravarDados(doDrive)) {
     dados = JSON.parse(antes);
     return -1;
   }
