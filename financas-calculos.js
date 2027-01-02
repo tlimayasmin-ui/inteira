@@ -56,31 +56,135 @@ function nomeDoMes(mes, sempreComAno) {
 /* ---------- Categorias ---------- */
 // As sugestões iniciais só viram registro quando a pessoa muda ou apaga.
 
-const CATEGORIAS_INICIAIS = [
-  ['casa', 'Casa'], ['mercado', 'Mercado'], ['saude', 'Saúde'], ['transporte', 'Transporte'], ['lazer', 'Lazer']
-].map(([id, nome], ordem) => ({ id: 'categoria:' + id, nome, ordem }));
+// Cada linha: grupo, e depois id=nome de cada categoria.
 
-function categorias() {
+const PLANO_DE_GASTOS = [
+  ['Moradia', 'aluguel=Aluguel, condomínio e água', 'luz=Luz', 'limpeza=Materiais de limpeza', 'moveis=Móveis e utensílios', 'reparos=Manutenção e reparos'],
+  ['Conectividade e assinaturas', 'internet=Internet casa', 'celular=Internet celular', 'armazenamento=Armazenamento (e-mail e celular)', 'streaming=Streaming e apps'],
+  ['Alimentação', 'mercado=Mercado', 'hortifruti=Frutas e hortifruti', 'refeicoes=Refeições fora e delivery'],
+  ['Saúde e bem-estar', 'plano-saude=Plano de saúde', 'academia=Academia e personal', 'bem-estar=Apps e planos de bem-estar', 'terapia=Terapia', 'medicamentos=Medicamentos', 'consultas=Consultas e exames'],
+  ['Cuidados pessoais', 'higiene=Higiene', 'beleza=Cosméticos e beleza', 'roupas=Roupas e acessórios'],
+  ['Espiritualidade', 'esp-mensalidade=Mensalidade (espiritualidade)', 'esp-materiais=Materiais (espiritualidade)', 'esp-contribuicoes=Contribuições extras', 'esp-pessoais=Itens pessoais (espiritualidade)'],
+  ['Hobbies', 'hobby-aulas=Aulas de hobby', 'hobby-materiais=Materiais para hobbies'],
+  ['Educação', 'cursos=Cursos', 'livros=Livros e eventos', 'financiamento-estudantil=Financiamento estudantil'],
+  ['Pet', 'pet-comida=Alimentação e petiscos (pet)', 'pet-cuidados=Veterinário e cuidados (pet)', 'pet-acessorios=Acessórios, roupas e brinquedos (pet)'],
+  ['Transporte', 'transporte=App, ônibus, combustível'],
+  ['Viagens', 'viagem-transporte=Transporte de viagem', 'viagem-hospedagem=Hospedagem', 'viagem-comida=Alimentação em viagem', 'viagem-passeios=Passeios e ingressos', 'viagem-outros=Outros gastos de viagem'],
+  ['Lazer', 'lazer=Saídas, eventos e ingressos'],
+  ['Outros gastos', 'presentes=Presentes', 'doacoes=Doações'],
+  ['Financeiro', 'tarifas=Tarifas, juros e impostos']
+];
+const PLANO_DE_ENTRADAS = [
+  ['Renda do trabalho', 'salario=Salário ou pró-labore', 'lucros=Distribuição de lucros', 'avulsos=Serviços avulsos'],
+  ['Reembolsos', 'reembolsos=Reembolsos'],
+  ['Rendimentos', 'rendimentos=Rendimento da reserva e investimentos'],
+  ['Outras receitas', 'outras-receitas=Vendas, presentes, restituição de IR']
+];
+const GRUPO_PADRAO = 'Outros gastos';
+
+const CATEGORIAS_INICIAIS = [['gasto', PLANO_DE_GASTOS], ['entrada', PLANO_DE_ENTRADAS]]
+  .flatMap(([tipo, plano]) => plano.flatMap(([grupo, ...itens]) => itens.map(item => {
+    const [id, nome] = item.split('=');
+    return { id: 'categoria:' + id, nome, grupo, tipo };
+  }))).map((c, ordem) => ({ ...c, ordem }));
+
+// Duas sugestões da primeira versão do app. Só aparecem para quem já usou.
+const CATEGORIAS_ANTIGAS = [
+  { id: 'categoria:casa', nome: 'Casa', grupo: 'Moradia', tipo: 'gasto', ordem: 4.5 },
+  { id: 'categoria:saude', nome: 'Saúde', grupo: 'Saúde e bem-estar', tipo: 'gasto', ordem: 17.5 }
+];
+
+function categorias(tipo) {
   const mexidas = new Set(dados.categorias.map(c => c.id));
-  return [...CATEGORIAS_INICIAIS.filter(c => !mexidas.has(c.id)), ...listar('categorias')]
+  const usadas = new Set(['movimentos', 'contas', 'regras'].flatMap(x => listar(x).map(r => r.categoria)));
+  const iniciais = [...CATEGORIAS_INICIAIS, ...CATEGORIAS_ANTIGAS.filter(c => usadas.has(c.id))].filter(c => !mexidas.has(c.id));
+  return [...iniciais, ...listar('categorias')]
+    .filter(c => tipoDaCategoria(c) === (tipo || 'gasto'))
     .sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome));
 }
 
+function categoriaInicial(id) {
+  return [...CATEGORIAS_INICIAIS, ...CATEGORIAS_ANTIGAS].find(c => c.id === id);
+}
+
 // Acha também as apagadas, para os lançamentos antigos não perderem o nome.
+function acharCategoria(id) {
+  return dados.categorias.find(x => x.id === id) || categoriaInicial(id);
+}
+
 function nomeDaCategoria(id) {
-  const c = dados.categorias.find(x => x.id === id) || CATEGORIAS_INICIAIS.find(x => x.id === id);
+  const c = acharCategoria(id);
   return c ? c.nome : 'Sem categoria';
 }
 
+// As que foram mudadas antes de existirem os grupos usam o grupo da sugestão.
+function grupoDaCategoria(id) {
+  const c = acharCategoria(id);
+  if (!c) return 'Sem categoria';
+  return c.grupo || (categoriaInicial(id) || {}).grupo || GRUPO_PADRAO;
+}
+
+function tipoDaCategoria(c) {
+  return c.tipo || (categoriaInicial(c.id) || {}).tipo || 'gasto';
+}
+
+// Devolve [[grupo, [categorias]], ...]
+function categoriasPorGrupo(tipo) {
+  const grupos = new Map();
+  categorias(tipo).forEach(c => {
+    const g = grupoDaCategoria(c.id);
+    grupos.set(g, [...(grupos.get(g) || []), c]);
+  });
+  return [...grupos];
+}
+
 const PALAVRAS_COMUNS = {
-  'categoria:casa': 'aluguel|condominio|luz|energia|agua|gas|internet|celular|iptu|faxina|diarista|moveis|eletricista|encanador',
-  'categoria:mercado': 'supermercado|mercadinho|mercearia|feira|hortifruti|sacolao|padaria|acougue',
-  'categoria:saude': 'farmacia|drogaria|remedio|remedios|medico|medica|consulta|exame|exames|dentista|terapia|plano de saude|hospital|laboratorio|nutricionista|fisioterapia|academia',
-  'categoria:transporte': 'uber|99|taxi|onibus|metro|gasolina|etanol|combustivel|posto|estacionamento|pedagio|ipva|mecanico|oficina|passagem',
-  'categoria:lazer': 'restaurante|lanchonete|lanche|ifood|pizza|pizzaria|sorvete|bar|cafe|cinema|teatro|show|streaming|netflix|spotify|livro|livraria|viagem|hotel|passeio',
-  '': 'mercado livre|mercado pago' // lojas que enganam: ficam sem categoria
+  'categoria:aluguel': 'aluguel|condominio|agua|gas|iptu|sabesp',
+  'categoria:luz': 'energia|energia eletrica|enel|cpfl|cemig|light|copel',
+  'categoria:limpeza': 'produtos de limpeza|material de limpeza',
+  'categoria:moveis': 'moveis|utensilios|eletrodomestico',
+  'categoria:reparos': 'faxina|diarista|eletricista|encanador|conserto|chaveiro',
+  'categoria:internet': 'internet|vivo|claro',
+  'categoria:celular': 'celular|recarga|recarga celular',
+  'categoria:armazenamento': 'google one|google storage|icloud|apple com|apple com bill',
+  'categoria:streaming': 'streaming|netflix|spotify|disney|disney plus|globoplay|amazon prime|prime video|youtube premium',
+  'categoria:mercado': 'supermercado|supermercados|mercadinho|mercearia|padaria|acougue|carrefour|pao de acucar|assai|atacadao',
+  'categoria:hortifruti': 'feira|hortifruti|sacolao|frutas',
+  'categoria:refeicoes': 'restaurante|lanchonete|lanche|ifood|ifd|uber eats|rappi|pizza|pizzaria|sorvete|sorveteria|bar|cafe|cafeteria',
+  'categoria:plano-saude': 'plano de saude|convenio medico',
+  'categoria:academia': 'academia|personal|personal trainer|pilates',
+  'categoria:bem-estar': 'totalpass|total pass|wellhub|gympass',
+  'categoria:terapia': 'terapeuta|psicologo|psicologa|psicologia',
+  'categoria:medicamentos': 'farmacia|farma|drogaria|drogasil|droga raia|raia|pague menos|panvel|remedio|remedios|medicamento',
+  'categoria:consultas': 'medico|medica|consulta|exame|exames|dentista|hospital|laboratorio|nutricionista|fisioterapia|clinica',
+  'categoria:higiene': 'sabonete|shampoo|xampu',
+  'categoria:beleza': 'cosmeticos|maquiagem|perfumaria|cabeleireiro|cabeleireira|salao|salao de beleza|manicure',
+  'categoria:roupas': 'roupa|roupas|sapato|sapatos|calcados',
+  'categoria:cursos': 'curso|udemy|alura|hotmart',
+  'categoria:livros': 'livro|livraria',
+  'categoria:financiamento-estudantil': 'fies',
+  'categoria:pet-comida': 'racao|petz|cobasi|petlove|pet shop|petshop',
+  'categoria:pet-cuidados': 'veterinario|veterinaria',
+  'categoria:transporte': 'uber|99|99app|99 pop|taxi|onibus|metro|sptrans|bilhete unico|gasolina|etanol|combustivel|posto|shell|ipiranga|estacionamento|pedagio|ipva|mecanico|oficina',
+  'categoria:viagem-transporte': 'passagem|passagens|clickbus|buser|rodoviaria|latam|gol linhas|azul linhas',
+  'categoria:viagem-hospedagem': 'airbnb|booking|hotel|pousada',
+  'categoria:viagem-passeios': 'passeio',
+  'categoria:viagem-outros': 'viagem',
+  'categoria:lazer': 'cinema|teatro|show|ingresso|ingressos',
+  'categoria:presentes': 'presente',
+  'categoria:doacoes': 'doacao',
+  'categoria:tarifas': 'iof|anuidade|tarifa|tarifas|juros|multa|encargos|imposto',
+  'categoria:salario': 'salario|pro labore|folha de pagamento',
+  'categoria:lucros': 'distribuicao de lucros|lucros',
+  'categoria:reembolsos': 'reembolso',
+  'categoria:rendimentos': 'rendimento|rendimentos|rend pago',
+  'categoria:outras-receitas': 'restituicao|venda',
+  // Lojas que vendem de tudo: ficam sem categoria, para a pessoa escolher.
+  '': 'mercado livre|mercadolivre|mercado pago|mercadopago|shopee|amazon|magalu|magazine luiza|aliexpress|shein|temu'
 };
 
+// O app sugere, mas na importação pede para conferir: pode ser mais de uma coisa.
+const PALAVRAS_AMBIGUAS = ('vivo|claro|apple com|apple com bill|farmacia|farma|drogaria|drogasil|droga raia|raia|pague menos|panvel|' + PALAVRAS_COMUNS['']).split('|');
 // Tira acentos e maiúsculas sem mudar o tamanho do texto.
 function semAcento(texto) {
   return texto.normalize('NFC').split('')
@@ -92,23 +196,28 @@ function soPalavras(texto) {
 }
 
 // A palavra mais longa vence. No empate, vale o que a pessoa ensinou.
-function sugerirCategoria(descricao) {
-  const texto = ' ' + soPalavras(descricao) + ' ';
-  const ativas = categorias();
-  const opcoes = listar('regras').map(r => [r.palavra, r.categoria]);
-  ativas.forEach(c => opcoes.push([soPalavras(c.nome), c.id]));
-  Object.entries(PALAVRAS_COMUNS).forEach(([id, palavras]) => palavras.split('|').forEach(p => opcoes.push([p, id])));
-  let melhor = ['', ''];
-  opcoes.forEach(([palavra, id]) => {
-    const existe = id === '' || ativas.some(c => c.id === id);
-    if (existe && palavra.length > melhor[0].length && texto.includes(' ' + palavra + ' ')) melhor = [palavra, id];
-  });
-  return melhor[1];
+function sugerirCategoria(descricao, tipo) {
+  return sugestaoDeCategoria(descricao, tipo).id;
 }
 
-function lembrarCategoria(descricao, categoria) {
+// "ambigua" avisa que a palavra serve para mais de uma categoria (farmácia, lojas que vendem de tudo).
+function sugestaoDeCategoria(descricao, tipo) {
+  const texto = ' ' + soPalavras(descricao) + ' ';
+  const ativas = categorias(tipo);
+  const ids = new Set(['', ...ativas.map(c => c.id)]);
+  const regras = listar('regras').map(r => [r.palavra, r.categoria]);
+  const opcoes = [...regras, ...ativas.map(c => [soPalavras(c.nome), c.id])];
+  Object.entries(PALAVRAS_COMUNS).forEach(([id, palavras]) => palavras.split('|').forEach(p => opcoes.push([p, id])));
+  let melhor = ['', ''];
+  opcoes.forEach(opcao => {
+    if (ids.has(opcao[1]) && opcao[0].length > melhor[0].length && texto.includes(' ' + opcao[0] + ' ')) melhor = opcao;
+  });
+  return { id: melhor[1], ambigua: !regras.includes(melhor) && PALAVRAS_AMBIGUAS.includes(melhor[0]) };
+}
+
+function lembrarCategoria(descricao, categoria, tipo) {
   const palavra = soPalavras(descricao);
-  if (palavra.length < 2 || sugerirCategoria(descricao) === categoria) return;
+  if (palavra.length < 2 || sugerirCategoria(descricao, tipo) === categoria) return;
   salvarRegistro('regras', { id: 'regra:' + palavra, palavra, categoria });
 }
 
@@ -148,7 +257,8 @@ function lancamentosDoMes(mes) {
   listar('movimentos').forEach(m => {
     const i = mesesDoMovimento(m).indexOf(mes);
     if (i < 0) return;
-    const total = valorDaParcela(m.centavos, m.parcelas, i + 1);
+    // Estorno é um gasto ao contrário: diminui a categoria e a fatura.
+    const total = valorDaParcela(m.centavos, m.parcelas, i + 1) * (m.estorno ? -1 : 1);
     itens.push({ m, numero: i + 1, total, centavos: m.pessoa ? valorDaParcela(minhaParteDe(m), m.parcelas, i + 1) : total });
   });
   return itens.sort((a, b) => b.m.data.localeCompare(a.m.data) || b.m.criadoEm.localeCompare(a.m.criadoEm));
@@ -436,7 +546,7 @@ function lerFrase(texto) {
   return {
     tipo: entrada ? 'entrada' : 'gasto', descricao, centavos: centavos || 0, data, forma, cartao: idCartao, parcelas,
     primeiroMes: idCartao ? mesDaFatura(acharCartao(idCartao), data) : pagou === 'pessoa' ? mesDe(data) : '',
-    categoria: entrada ? '' : sugerirCategoria(descricao),
+    categoria: sugerirCategoria(descricao, entrada ? 'entrada' : 'gasto'),
     pessoa, pagou, minhaParte: pessoa ? metade(centavos || 0) : 0, falta, avisos
   };
 }

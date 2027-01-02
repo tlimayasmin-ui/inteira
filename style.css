@@ -442,3 +442,11 @@ details[open] > summary::after { content: "-"; }
   #menu a { font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Importar fatura e extrato */
+.importada { padding: 12px 0; border-bottom: 1px solid #ECE8F2; }
+.importada .linha-valor > :first-child { overflow-wrap: anywhere; min-width: 0; }
+.importada .lado-a-lado { margin-top: 8px; grid-template-columns: 1fr; gap: 8px; }
+.importada select { width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid #DDD8E6; border-radius: 12px; background: #fff; }
+.importada .nota { color: var(--forte); }
+@media (min-width: 700px) { .importada .lado-a-lado { grid-template-columns: 1fr 1fr; } }

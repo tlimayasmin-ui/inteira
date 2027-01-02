@@ -59,13 +59,14 @@ function cartaoFrase() {
     criar('form', { aoEnviar: () => entrada.blur() }, campo('Lançar falando ou escrevendo', entrada)),
     conferencia,
     botao('Preencher um formulário', 'link', () => formularioMovimento(null)),
+    botao('Importar fatura ou extrato', 'link', () => escolherArquivoDoBanco()),
     botao('Uma compra grande cabe?', 'link', () => simularCompra()));
 }
 
 // Mostra o que o app entendeu. Só salva depois do toque da pessoa.
 function conferirFrase(lido) {
   const partes = [];
-  if (lido.tipo === 'entrada') partes.push('Entrada');
+  if (lido.tipo === 'entrada') partes.push('Entrada', nomeDaCategoria(lido.categoria));
   else {
     partes.push(nomeDaCategoria(lido.categoria));
     if (lido.pessoa) partes.push((lido.pagou === 'pessoa' ? nomeDaPessoa(lido.pessoa) + ' pagou' : 'dividido com ' + nomeDaPessoa(lido.pessoa)) +
@@ -280,12 +281,25 @@ function formularioConta(conta) {
 
 /* ---------- Para onde foi ---------- */
 
+// Soma as categorias de cada grupo.
+function gastosPorGrupo(mes) {
+  const totais = {};
+  Object.entries(gastosPorCategoria(mes)).forEach(([id, centavos]) => {
+    const g = grupoDaCategoria(id);
+    totais[g] = (totais[g] || 0) + centavos;
+  });
+  return totais;
+}
+
 function cartaoParaOndeFoi() {
-  const totais = Object.entries(gastosPorCategoria(mesAberto)).sort((a, b) => b[1] - a[1]);
+  const totais = Object.entries(gastosPorGrupo(mesAberto)).sort((a, b) => b[1] - a[1]);
+  const maior = Math.max(1, ...totais.map(x => x[1]));
+  const porCategoria = Object.entries(gastosPorCategoria(mesAberto)).sort((a, b) => b[1] - a[1]);
   // Compara com os 3 meses anteriores, sem contar os de antes do primeiro lançamento.
-  const primeiro = listar('movimentos').map(m => mesesDoMovimento(m)[0]).sort()[0] || mesAberto;
+  // Compra que foi importada no meio das parcelas conta a partir da fatura importada.
+  const primeiro = listar('movimentos').map(m => m.desde || mesesDoMovimento(m)[0]).sort()[0] || mesAberto;
   const anteriores = [3, 2, 1].map(n => somarMeses(mesAberto, -n)).filter(m => m >= primeiro);
-  const gastosAnteriores = anteriores.map(gastosPorCategoria);
+  const gastosAnteriores = anteriores.map(gastosPorGrupo);
   const meses = [...anteriores, mesAberto];
   const somaDoMes = g => Object.values(g).reduce((a, b) => a + b, 0);
   const comparar = id => {
@@ -296,9 +310,12 @@ function cartaoParaOndeFoi() {
   return cartao('Para onde foi', null,
     totais.length ? totais.map(([id, centavos]) => {
       const barra = criar('div', { classe: 'barra-gasto', 'aria-hidden': 'true' });
-      barra.style.width = Math.max(2, Math.round(centavos / totais[0][1] * 100)) + '%';
+      barra.style.width = Math.max(2, Math.round(centavos / maior * 100)) + '%';
       const detalhe = comparar(id);
-      return criar('div', { classe: 'gasto' }, linhaValor(nomeDaCategoria(id), emReais(centavos)), barra,
+      const dentro = porCategoria.filter(x => grupoDaCategoria(x[0]) === id);
+      const mostrar = id !== 'Sem categoria' && !(dentro.length === 1 && nomeDaCategoria(dentro[0][0]) === id);
+      return criar('div', { classe: 'gasto' }, linhaValor(id, emReais(centavos), 'forte'), barra,
+        mostrar ? dentro.map(x => linhaValor(nomeDaCategoria(x[0]), emReais(x[1]), 'detalhe')) : null,
         detalhe ? criar('div', { classe: 'detalhe', texto: detalhe }) : null);
     }) : vazio('Nenhum gasto neste mês.'),
     anteriores.length ? [criar('h3', { texto: 'Total por mês, em reais' }),
@@ -318,13 +335,15 @@ function cartaoMovimentacoes() {
 
 function linhaMovimento({ m, numero, centavos, total }) {
   const entrada = m.tipo === 'entrada';
-  const detalhes = [dataCurta(m.data), entrada ? 'Entrada' : nomeDaCategoria(m.categoria)];
+  const detalhes = [dataCurta(m.data), entrada && !m.categoria ? 'Entrada' : nomeDaCategoria(m.categoria)];
+  if (m.estorno) detalhes.push('Estorno');
   if (!entrada && m.forma === 'cartao') detalhes.push(acharCartao(m.cartao).nome + (m.parcelas > 1 ? ', ' + numero + ' de ' + m.parcelas : ''));
   else if (!entrada && m.forma !== 'nao') detalhes.push(FORMAS_PAGAMENTO[m.forma]);
   if (m.pessoa) {
     const parcela = m.pagou === 'pessoa' && m.parcelas > 1 ? ', ' + numero + ' de ' + m.parcelas : '';
     detalhes.push((m.pagou === 'pessoa' ? nomeDaPessoa(m.pessoa) + ' pagou' : 'dividido com ' + nomeDaPessoa(m.pessoa)) + parcela + ', total ' + emReais(total));
   }
+  if (foiConferido(m, numero)) detalhes.push('conferido');
   return criar('div', { classe: 'linha-lista' },
     criar('button', { type: 'button', classe: 'texto-lista', aoClicar: () => formularioMovimento(m) },
       linhaValor(m.descricao, (entrada ? '+ ' : '') + emReais(centavos), entrada ? 'entrada' : ''),
@@ -352,20 +371,26 @@ function lerForma(el) {
   return el.value.startsWith('cartao:') ? { forma: 'cartao', cartao: el.value.slice(7) } : { forma: el.value, cartao: '' };
 }
 
-function listaDeCategorias(escolhida) {
-  const ids = categorias().map(c => c.id);
-  if (escolhida && !ids.includes(escolhida)) ids.push(escolhida); // já apagada, mas usada aqui
-  const el = lista({ '': 'Sem categoria' }, '');
-  ids.forEach(id => el.append(criar('option', { value: id, texto: nomeDaCategoria(id) })));
-  el.value = escolhida;
+function listaDeCategorias(escolhida, tipo) {
+  const el = criar('select');
+  preencherCategorias(el, escolhida, tipo);
   return el;
 }
 
+function preencherCategorias(el, escolhida, tipo) {
+  const opcao = id => criar('option', { value: id, texto: nomeDaCategoria(id) });
+  const grupos = categoriasPorGrupo(tipo);
+  el.replaceChildren(opcao(''), ...grupos.map(([grupo, itens]) => criar('optgroup', { label: grupo }, itens.map(c => opcao(c.id)))));
+  // Já apagada, mas usada aqui
+  if (escolhida && !grupos.some(g => g[1].some(c => c.id === escolhida))) el.append(opcao(escolhida));
+  el.value = escolhida;
+}
+
 // Enquanto a pessoa não escolher a categoria, o app sugere pelo que ela escreve.
-function ligarSugestao(texto, categoria, jaEscolhida) {
+function ligarSugestao(texto, categoria, jaEscolhida, tipo) {
   let escolhida = jaEscolhida;
   categoria.addEventListener('change', () => { escolhida = true; });
-  texto.addEventListener('input', () => { if (!escolhida) categoria.value = sugerirCategoria(texto.value); });
+  texto.addEventListener('input', () => { if (!escolhida) categoria.value = sugerirCategoria(texto.value, tipo ? tipo.value : 'gasto'); });
 }
 
 /* ---------- Formulário de lançamento ---------- */
@@ -384,15 +409,19 @@ function formularioMovimento(m, rascunho, comQuem) {
   for (let n = 2; n <= MAXIMO_PARCELAS; n++) vezes[n] = n + ' vezes';
   const parcelas = lista(vezes, base.parcelas);
   const fatura = criar('select');
-  const categoria = listaDeCategorias(base.categoria);
-  ligarSugestao(descricao, categoria, Boolean(m));
+  const categoria = listaDeCategorias(base.categoria, base.tipo);
+  ligarSugestao(descricao, categoria, Boolean(m), tipo);
+  // Entradas e gastos têm categorias diferentes.
+  tipo.addEventListener('change', () => preencherCategorias(categoria, sugerirCategoria(descricao.value, tipo.value), tipo.value));
 
   const divisao = camposDeDivisao(valor, base);
   const campoForma = campo('Como pagou?', forma);
   const campoFatura = campo('Primeira fatura', fatura);
   const camposDoCartao = criar('div', { classe: 'lado-a-lado' }, campo('Parcelas', parcelas), campoFatura);
-  const camposDoGasto = criar('div', { classe: 'grupo' }, divisao.el, campoForma, camposDoCartao, campo('Categoria', categoria));
+  const camposDoGasto = criar('div', { classe: 'grupo' }, divisao.el, campoForma, camposDoCartao);
   const parcelaTexto = criar('p', { classe: 'detalhe' });
+  const estorno = Boolean(m && m.estorno);
+  if (estorno) divisao.el.hidden = true;
 
   // Sugere a fatura pela data. A pessoa pode trocar, porque cada banco fecha de um jeito.
   const sugerirFatura = manter => {
@@ -430,10 +459,11 @@ function formularioMovimento(m, rascunho, comQuem) {
   abrirFormulario({
     titulo: m ? 'Editar lançamento' : 'Novo lançamento',
     campos: [
-      pagamentoDeConta ? criar('p', { classe: 'detalhe', texto: 'Este é o pagamento de uma conta. Se excluir, ela volta para A pagar.' }) : campo('Entrou ou saiu?', tipo),
+      pagamentoDeConta ? criar('p', { classe: 'detalhe', texto: 'Este é o pagamento de uma conta. Se excluir, ela volta para A pagar.' })
+        : estorno ? criar('p', { classe: 'detalhe', texto: 'Este é um estorno: o valor desconta dos gastos e da fatura.' }) : campo('Entrou ou saiu?', tipo),
       campo('O que foi?', descricao),
       criar('div', { classe: 'lado-a-lado' }, campo('Valor total', valor), campo('Data', data)),
-      camposDoGasto, parcelaTexto
+      camposDoGasto, parcelaTexto, campo('Categoria', categoria)
     ],
     salvar: () => {
       const centavos = lerCentavos(valor.value);
@@ -446,12 +476,12 @@ function formularioMovimento(m, rascunho, comQuem) {
       const dividido = gasto ? divisao.ler(centavos) : {};
       if (dividido.erro) return dividido.erro;
       if (pagamento.forma === 'cartao' && !pagamento.cartao) return 'Escolha o cartão em "Como pagou?".';
-      if (gasto && categoria.value) lembrarCategoria(descricao.value, categoria.value);
+      if (categoria.value) lembrarCategoria(descricao.value, categoria.value, tipo.value);
       if (rascunho) fraseEscrita = '';
       guardarMovimento(m ? m.id : null, {
         tipo: tipo.value, descricao: descricao.value.trim(), centavos, data: data.value, ...pagamento, ...dividido,
         parcelas: pagamento.cartao || dela ? Number(parcelas.value) : 1, primeiroMes: pagamento.cartao || dela ? fatura.value : '',
-        categoria: gasto ? categoria.value : ''
+        categoria: categoria.value
       });
       return '';
     },
@@ -477,8 +507,11 @@ function configFinancas() {
   const contas = listar('contas').filter(c => c.repete === 'mensal' || !buscar('movimentos', idDoPagamento(c, mesDe(c.data))))
     .sort((a, b) => a.nome.localeCompare(b.nome));
   return [
-    cartao('Categorias de gastos', botaoMais('Nova categoria', () => formularioCategoria(null)),
-      categorias().map(c => itemDeConfig(c.nome, '', () => formularioCategoria(c)))),
+    cartao('Categorias', botaoMais('Nova categoria', () => formularioCategoria(null)),
+      criar('p', { classe: 'detalhe', texto: 'Toque num grupo para ver, mudar ou apagar.' }),
+      ['gasto', 'entrada'].map(tipo => [criar('h3', { texto: tipo === 'gasto' ? 'Gastos' : 'Entradas' }),
+        categoriasPorGrupo(tipo).map(([grupo, itens]) => criar('details', {}, criar('summary', { texto: grupo }),
+          itens.map(c => itemDeConfig(c.nome, '', () => formularioCategoria(c)))))])),
     cartao('Cartões', botaoMais('Novo cartão', () => formularioCartao(null)),
       cartoes.length ? cartoes.map(c => itemDeConfig(c.nome, 'Fecha dia ' + c.fechamento + ' · vence dia ' + c.vencimento, () => formularioCartao(c)))
         : vazio('Nada por aqui ainda.')),
@@ -492,20 +525,37 @@ function configFinancas() {
 
 function formularioCategoria(c) {
   const nome = criar('input', { type: 'text', maxlength: 40, value: c ? c.nome : '', autocomplete: 'off' });
+  const tipo = lista({ gasto: 'Gastos', entrada: 'Entradas' }, c ? tipoDaCategoria(c) : 'gasto');
+  const grupo = criar('select');
+  const novoGrupo = criar('input', { type: 'text', maxlength: 40, autocomplete: 'off' });
+  const campoNovo = campo('Nome do grupo novo', novoGrupo);
+  const ajustar = () => { campoNovo.hidden = grupo.value !== ''; };
+  const preencherGrupos = atual => {
+    const nomes = categoriasPorGrupo(tipo.value).map(g => g[0]);
+    if (atual && !nomes.includes(atual)) nomes.push(atual);
+    grupo.replaceChildren(...nomes.map(n => criar('option', { value: n, texto: n })), criar('option', { value: '', texto: 'Criar um grupo novo' }));
+    if (atual) grupo.value = atual;
+    ajustar();
+  };
+  preencherGrupos(c ? grupoDaCategoria(c.id) : '');
+  tipo.addEventListener('change', () => preencherGrupos(''));
+  grupo.addEventListener('change', ajustar);
   abrirFormulario({
     titulo: c ? 'Editar categoria' : 'Nova categoria',
-    campos: [campo('Nome', nome)],
+    campos: [campo('Nome', nome), c ? null : campo('Para quê?', tipo), campo('Grupo', grupo), campoNovo].filter(Boolean),
     salvar: () => {
       const escrito = nome.value.trim();
       if (!escrito) return 'Escreva o nome da categoria.';
-      if (categorias().some(x => (!c || x.id !== c.id) && soPalavras(x.nome) === soPalavras(escrito))) return 'Já existe uma categoria com este nome.';
-      const ordem = c ? c.ordem : Math.max(-1, ...categorias().map(x => x.ordem)) + 1;
-      salvarRegistro('categorias', { id: c ? c.id : undefined, nome: escrito, ordem });
+      if (categorias(tipo.value).some(x => (!c || x.id !== c.id) && soPalavras(x.nome) === soPalavras(escrito))) return 'Já existe uma categoria com este nome.';
+      const noGrupo = grupo.value || novoGrupo.value.trim();
+      if (!noGrupo) return 'Escreva o nome do grupo.';
+      const ordem = c ? c.ordem : Math.max(-1, ...categorias(tipo.value).map(x => x.ordem)) + 1;
+      salvarRegistro('categorias', { id: c ? c.id : undefined, nome: escrito, ordem, grupo: noGrupo, tipo: tipo.value });
       return '';
     },
     excluir: c ? () => {
       // A sugestão inicial precisa virar registro antes de ser marcada como excluída.
-      salvarRegistro('categorias', { id: c.id, nome: c.nome, ordem: c.ordem });
+      salvarRegistro('categorias', { id: c.id, nome: c.nome, ordem: c.ordem, grupo: grupoDaCategoria(c.id), tipo: tipoDaCategoria(c) });
       excluirComDesfazer('categorias', c.id, 'Categoria excluída. Os lançamentos continuam.');
     } : null
   });

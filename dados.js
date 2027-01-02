@@ -3,7 +3,7 @@
 
 const CHAVE_DADOS = 'inteira-dados';
 const CHAVE_ULTIMO_BACKUP = 'inteira-ultimo-backup';
-const VERSAO_DADOS = 4; // 2: Finanças. 3: caixinhas e contas compartilhadas. 4: saúde, estudos e treino
+const VERSAO_DADOS = 5; // 2: Finanças. 3: caixinhas e contas compartilhadas. 4: saúde, estudos e treino. 5: importação de fatura e extrato
 
 // Áreas do menu. "Hoje" aparece sempre e por isso não está nesta lista.
 const AREAS_MENU = ['agenda', 'financas', 'treino', 'saude', 'estudos'];
@@ -131,7 +131,7 @@ const FORMATOS = {
   marcas: { tipo: ehTexto, data: ehData, valor: v => ehSimNao(v) || Number.isInteger(v) || v === null },
 
   // Finanças. Os valores ficam em centavos.
-  categorias: { nome: ehTexto, ordem: Number.isFinite },
+  categorias: { nome: ehTexto, ordem: Number.isFinite, grupo: ehTextoOuNada, tipo: v => v === undefined || v === 'gasto' || v === 'entrada' },
   cartoes: { nome: ehTexto, fechamento: ehDiaMes, vencimento: ehDiaMes },
   movimentos: {
     tipo: v => v === 'gasto' || v === 'entrada',
@@ -146,7 +146,11 @@ const FORMATOS = {
     // Só nas contas divididas (os lançamentos antigos não têm estes campos)
     pessoa: v => v === undefined || ehTexto(v),
     pagou: v => v === undefined || v === 'eu' || v === 'pessoa',
-    minhaParte: v => v === undefined || v === 0 || ehCentavos(v)
+    minhaParte: v => v === undefined || v === 0 || ehCentavos(v),
+    // Só no que passou pela importação
+    linhas: v => v === undefined || (Array.isArray(v) && v.every(ehTexto)), // as linhas do banco que já foram conferidas
+    estorno: v => v === undefined || ehSimNao(v), // devolução: desconta do gasto
+    desde: v => v === undefined || ehMesOuVazio(v) // mês da fatura em que a compra parcelada foi importada
   },
   caixinhas: {
     nome: ehTexto,
@@ -295,6 +299,23 @@ function salvarRegistro(colecao, campos) {
   Object.assign(registro, campos, { id: registro.id, atualizadoEm: agora, excluido: false });
   gravarDados();
   return registro;
+}
+
+// Salva vários de uma vez: ou entram todos, ou nenhum.
+function salvarVarios(colecao, registros) {
+  const antes = JSON.stringify(dados[colecao]);
+  const agora = new Date().toISOString();
+  registros.forEach(campos => {
+    let registro = dados[colecao].find(r => r.id === campos.id);
+    if (!registro) {
+      registro = { id: campos.id, criadoEm: agora };
+      dados[colecao].push(registro);
+    }
+    Object.assign(registro, campos, { atualizadoEm: agora, excluido: Boolean(campos.excluido) });
+  });
+  if (gravarDados()) return true;
+  dados[colecao] = JSON.parse(antes);
+  return false;
 }
 
 // Excluir só marca como excluído, para a sincronização não trazer de volta.
