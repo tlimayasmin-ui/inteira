@@ -193,7 +193,7 @@ function mostrarPartes(partes) {
 
 /* ---------- Versão nova ---------- */
 // A cada publicação, aumentar este número aqui e em servico.js.
-const VERSAO_APP = 9;
+const VERSAO_APP = 10;
 let temVersaoNova = false;
 
 function faixaDeVersaoNova() {
@@ -221,6 +221,13 @@ function momento() {
 
 function desenhar() {
   desenhadoEm = momento();
+  if (precisaEntrar()) {
+    document.body.dataset.area = 'hoje';
+    document.getElementById('menu').hidden = true;
+    document.getElementById('menu').replaceChildren();
+    mostrarPartes(telaEntrada());
+    return;
+  }
   if (!lerConfig('boasVindas', false)) {
     document.body.dataset.area = 'hoje';
     document.getElementById('menu').hidden = true;
@@ -246,7 +253,7 @@ function desenharMenu() {
 
 // Com uma janela aberta ou alguém escrevendo, a tela não pode ser redesenhada sozinha.
 function estaOcupada() {
-  return Boolean(document.querySelector('dialog') || document.activeElement.matches('textarea, input:not([type=checkbox])'));
+  return Boolean(document.querySelector('dialog[open]') || document.activeElement.matches('textarea, input:not([type=checkbox])'));
 }
 
 // Se virou o dia ou mudou o período, atualiza (sem atrapalhar quem está escrevendo).

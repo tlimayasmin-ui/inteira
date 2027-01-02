@@ -511,25 +511,25 @@ function itemDeConfig(nome, detalhe, acao) {
 }
 
 function configFinancas() {
-  if (!areasAtivas().includes('financas')) return [];
+
   const cartoes = listar('cartoes');
   // Conta única já paga sai da lista, mas não é apagada.
   const contas = listar('contas').filter(c => c.repete === 'mensal' || !buscar('movimentos', idDoPagamento(c, mesDe(c.data))))
     .sort((a, b) => a.nome.localeCompare(b.nome));
   return [
-    cartao('Categorias', botaoMais('Nova categoria', () => formularioCategoria(null)),
+    comClasse(cartao('Categorias', botaoMais('Nova categoria', () => formularioCategoria(null)),
       criar('p', { classe: 'detalhe', texto: 'Toque num grupo para ver, mudar ou apagar.' }),
       ['gasto', 'entrada'].map(tipo => [criar('h3', { texto: tipo === 'gasto' ? 'Gastos' : 'Entradas' }),
-        categoriasPorGrupo(tipo).map(([grupo, itens]) => criar('details', {}, criar('summary', { texto: grupo }),
-          itens.map(c => itemDeConfig(c.nome, '', () => formularioCategoria(c)))))])),
+        criar('div', { classe: 'em-duas' }, categoriasPorGrupo(tipo).map(([grupo, itens]) => criar('details', {}, criar('summary', { texto: grupo }),
+          itens.map(c => itemDeConfig(c.nome, '', () => formularioCategoria(c))))))])), 'largo'),
     cartao('Cartões', botaoMais('Novo cartão', () => formularioCartao(null)),
       cartoes.length ? cartoes.map(c => itemDeConfig(c.nome, 'Fecha dia ' + c.fechamento + ' · vence dia ' + c.vencimento, () => formularioCartao(c)))
         : vazio('Nada por aqui ainda.')),
-    cartao('Contas', botaoMais('Nova conta', () => formularioConta(null)),
-      contas.length ? contas.map(c => itemDeConfig(c.nome, emReais(c.centavos) + ' · ' +
-        (c.repete === 'mensal' ? 'todo mês, dia ' + Number(c.data.slice(8)) : dataCurta(c.data)), () => formularioConta(c)))
-        : vazio('Nada por aqui ainda.')),
-    configPessoas()
+    configPessoas(),
+    comClasse(cartao('Contas', botaoMais('Nova conta', () => formularioConta(null)),
+      contas.length ? criar('div', { classe: 'em-duas' }, contas.map(c => itemDeConfig(c.nome, emReais(c.centavos) + ' · ' +
+        (c.repete === 'mensal' ? 'todo mês, dia ' + Number(c.data.slice(8)) : dataCurta(c.data)), () => formularioConta(c))))
+        : vazio('Nada por aqui ainda.')), 'largo')
   ];
 }
 

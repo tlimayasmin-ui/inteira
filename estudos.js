@@ -456,13 +456,13 @@ function formularioTempo(t) {
 /* ---------- Configurações ---------- */
 
 function configEstudos() {
-  if (!areasAtivas().includes('estudos')) return null;
   const letra = lista(LETRAS_CADERNO, lerConfig('fonteCaderno', 'annie'));
   const exemplo = criar('p', { classe: 'exemplo-letra letra-' + letra.value, texto: 'ação, ervas, lírio, você, pão' });
   letra.addEventListener('change', () => {
     salvarConfig('fonteCaderno', letra.value);
     exemplo.className = 'exemplo-letra letra-' + letra.value;
   });
-  return cartao('Cadernos', botaoMais('Novo caderno', () => formularioCaderno(null)),
-    cadernos().map(c => itemDeConfig(c.nome, '', () => formularioCaderno(c))), campo('Letra do caderno', letra), exemplo);
+  return comClasse(cartao('Cadernos', botaoMais('Novo caderno', () => formularioCaderno(null)),
+    criar('div', { classe: 'em-duas' }, cadernos().map(c => itemDeConfig(c.nome, '', () => formularioCaderno(c)))),
+    criar('div', { classe: 'varias-colunas com-espaco' }, campo('Letra do caderno', letra), exemplo)), 'largo');
 }

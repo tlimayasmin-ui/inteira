@@ -18,12 +18,13 @@ function telaBoasVindas(passo) {
     return montar(
       criar('img', { src: 'icones/icone-192.png', alt: '', width: 84, height: 84 }),
       criar('h1', { texto: 'Que bom ter você aqui', tabindex: '-1' }),
-      criar('p', { texto: 'O Inteira junta a sua rotina e as áreas da sua vida num lugar só. Tudo fica guardado neste aparelho.' }),
+      criar('p', { texto: 'O Inteira junta a sua rotina e as áreas da sua vida num lugar só. ' +
+        (lerConta() ? 'Tudo fica neste aparelho e no seu Google Drive.' : 'Tudo fica guardado neste aparelho.') }),
       criar('form', { aoEnviar: () => {
         if (nome.value.trim()) salvarConfig('nome', nome.value.trim());
         seguir(2);
       } }, campo('Como podemos chamar você?', nome), botao('Continuar', 'principal')),
-      podeUsarGoogle() ? botao('Já uso em outro aparelho', 'suave', () => terminar('config-google')) : null,
+      podeUsarGoogle() && !lerConta() ? botao('Já uso em outro aparelho', 'suave', () => terminar('config-google')) : null,
       botao('Já tenho um backup', 'suave', () => importarBackup(() => terminar())),
       pular);
   }
@@ -60,11 +61,24 @@ function telaConfiguracoes() {
     criar('header', { classe: 'cabecalho' },
       botaoIcone('voltar', 'Voltar para o Hoje', () => irPara('hoje')),
       criar('div', { classe: 'cresce' }, criar('h1', { texto: 'Configurações', tabindex: '-1' }))),
-    criar('div', { classe: 'colunas' },
-      criar('div', { classe: 'coluna' }, configVoce(), configManha(), configFinancas(), configSaude(), configEstudos()),
-      criar('div', { classe: 'coluna' },
-        configCompromissos('trabalho'), configCompromissos('compromisso'), configTreino(), configMedida(), comId(configGoogle(), 'config-google'), configBackup(), configApagar()))
+    // Por assunto. Os "largos" ocupam a linha toda e os outros ficam em pares da mesma altura.
+    criar('div', { classe: 'grade' },
+      tituloDeGrupo('Conta e dados'), comId(configGoogle(), 'config-google'), configBackup(),
+      tituloDeGrupo('Você e a rotina'), comClasse(configVoce(), 'largo'), comClasse(configManha(), 'largo'),
+      configCompromissos('trabalho'), configCompromissos('compromisso'),
+      grupoDeConfig('financas', configFinancas), grupoDeConfig('treino', configTreino),
+      grupoDeConfig('saude', configSaude), grupoDeConfig('estudos', configEstudos),
+      tituloDeGrupo('Apagar'), comClasse(configApagar(), 'largo'))
   ];
+}
+
+function tituloDeGrupo(texto) {
+  return criar('h2', { classe: 'titulo-grupo largo', texto });
+}
+
+// As configurações de uma área só aparecem se ela estiver no menu.
+function grupoDeConfig(area, montar) {
+  return areasAtivas().includes(area) ? [tituloDeGrupo(NOMES_AREAS[area]), montar()] : null;
 }
 
 function comId(el, id) {
@@ -73,10 +87,11 @@ function comId(el, id) {
 }
 
 function configSaude() {
-  if (!areasAtivas().includes('saude')) return null;
+
   const remedios = listar('remedios');
-  return cartao('Remédios', botaoMais('Novo remédio', () => formularioRemedio(null)),
-    remedios.length ? remedios.map(r => itemDeConfig(r.nome, 'Avisa quando restarem ' + emNumero(r.avisarCom), () => formularioRemedio(r))) : vazio('Nada por aqui ainda.'));
+  return comClasse(cartao('Remédios', botaoMais('Novo remédio', () => formularioRemedio(null)),
+    remedios.length ? criar('div', { classe: 'em-duas' }, remedios.map(r => itemDeConfig(r.nome, 'Avisa quando restarem ' + emNumero(r.avisarCom), () => formularioRemedio(r))))
+      : vazio('Nada por aqui ainda.')), 'largo');
 }
 
 function configVoce() {
@@ -85,10 +100,11 @@ function configVoce() {
   const caixas = caixasDeAreas(() => {
     salvarConfig('areas', caixas.escolhidas());
     desenharMenu();
+
   });
   return cartao('Você', null, campo('Seu nome', nome),
     criar('h3', { texto: 'O que aparece no menu' }),
-    criar('p', { classe: 'detalhe', texto: 'Esconder uma área não apaga o que está nela.' }), caixas.linhas);
+    criar('p', { classe: 'detalhe', texto: 'Esconder uma área não apaga o que está nela.' }), criar('div', { classe: 'varias-colunas' }, caixas.linhas));
 }
 
 function configManha() {
@@ -133,8 +149,8 @@ function formularioItemManha(item) {
   });
 }
 
-function configMedida() {
-  if (!areasAtivas().includes('treino')) return null;
+// Aparece dentro do bloco Treino.
+function campoDiaDeMedida() {
   const opcoes = { '': 'Não quero aviso' };
   const atual = lerConfig('diaMedida', null);
   const dia = lista(opcoes, '');
@@ -144,7 +160,7 @@ function configMedida() {
     salvarConfig('diaMedida', dia.value === '' ? null : Number(dia.value));
     mostrarAviso('Salvo');
   });
-  return cartao('Dia de medida', null, campo('Avisar na parte da manhã, toda semana', dia));
+  return campo('Aviso de dia de medida, de manhã', dia);
 }
 
 function configCompromissos(tipo) {

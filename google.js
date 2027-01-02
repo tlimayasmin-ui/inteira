@@ -68,6 +68,40 @@ function exigirMesmaConta() {
 }
 function podeUsarGoogle() { return Boolean(ID_CLIENTE_GOOGLE) && location.protocol.startsWith('http'); }
 
+/* ---------- Página de login ---------- */
+// No site publicado, o app só abre depois de entrar com o Google.
+// No computador de quem constrói (arquivo ou localhost), o login do Google não funciona e a página não aparece.
+function exigeEntrada() { return podeUsarGoogle() && !['localhost', '127.0.0.1'].includes(location.hostname); }
+
+// Num aparelho novo, espera a primeira sincronização: começar antes poderia gravar por cima do que está no Drive.
+function precisaEntrar() {
+  return exigeEntrada() && (!lerConta() || (!lerGuardado(CHAVE_SINCRONIZADO) && !lerConfig('boasVindas', false)));
+}
+
+function temDadosAqui() {
+  return Object.keys(FORMATOS).some(c => c !== 'configuracoes' && dados[c].length);
+}
+
+function telaEntrada() {
+  const conta = lerConta();
+  const montar = (...partes) => [criar('section', { classe: 'cartao boas-vindas entrada' },
+    criar('img', { src: 'icones/icone-192.png', alt: '', width: 84, height: 84 }), partes)];
+  if (sincronizando) {
+    return montar(criar('h1', { texto: 'Buscando seus dados', tabindex: '-1' }),
+      criar('p', { role: 'status', texto: 'Só um instante. Não feche o app.' }));
+  }
+  carregarGoogle().catch(() => {});
+  return montar(
+    criar('h1', { texto: 'Inteira', tabindex: '-1' }),
+    criar('p', { texto: conta ? 'Falta buscar os dados de ' + conta.email + '.' : 'Entre com a sua conta do Google para abrir o app. Seus dados ficam neste aparelho e no seu Google Drive.' }),
+    problemaSincronizar ? criar('p', { role: 'status', texto: problemaSincronizar }) : null,
+    botao(conta ? 'Tentar de novo' : 'Entrar com o Google', 'principal', () => (conectado() ? sincronizar() : conectar())),
+    conta ? botao('Usar outra conta', 'link', async () => { if (await limparAparelho()) desenhar(); }) : null,
+    !conta && temDadosAqui() ? [criar('p', { classe: 'detalhe', texto: 'O que você já anotou neste aparelho continua aqui e vai para a conta que você usar.' }),
+      botao('Exportar backup antes', 'link', exportarBackup)] : null,
+    criar('p', { classe: 'detalhe', texto: 'O app não recebe a sua senha e não enxerga seus outros arquivos. Para entrar, é preciso internet.' }));
+}
+
 /* ---------- Entrar ---------- */
 
 // O programa do Google só é baixado quando a pessoa vai usar.
@@ -153,7 +187,15 @@ async function conferirConta() {
       botao('Voltar', 'link', () => janela.close()));
     return;
   }
-  const temDados = Object.keys(FORMATOS).some(c => c !== 'configuracoes' && dados[c].length);
+  const temDados = temDadosAqui();
+  const assumirConta = () => {
+    if (lerConta() && idDaConta() !== pessoa.permissionId) { conferirTrocaDeConta(); return; } // entraram com outra conta em outra aba
+    guardar(CHAVE_CONTA, JSON.stringify({ id: pessoa.permissionId, email: pessoa.emailAddress }));
+    contaDaTela = pessoa.permissionId;
+    sincronizar();
+  };
+  // Na página de login, sem nada no aparelho para juntar, não precisa perguntar.
+  if (precisaEntrar() && !temDados) { assumirConta(); return; }
   let confirmou = false;
   const janela = abrirJanela('Usar esta conta?',
     criar('p', { classe: 'forte', texto: pessoa.emailAddress }),
@@ -170,10 +212,7 @@ async function conferirConta() {
         avisarSituacao('Não consegui fazer a cópia de segurança, então não sincronizei. Exporte um backup e tente de novo.');
         return;
       }
-      if (lerConta() && idDaConta() !== pessoa.permissionId) { conferirTrocaDeConta(); return; } // entraram com outra conta em outra aba
-      guardar(CHAVE_CONTA, JSON.stringify({ id: pessoa.permissionId, email: pessoa.emailAddress }));
-      contaDaTela = pessoa.permissionId;
-      sincronizar();
+      assumirConta();
     }),
     temDados ? botao('Exportar backup antes', 'suave', exportarBackup) : null,
     botao('Agora não', 'link', () => janela.close()));
@@ -258,6 +297,7 @@ async function sincronizar() {
   sincronizando = true;
   sincronizarDeNovo = false;
   clearTimeout(relogioSincronizar);
+  const naEntrada = Boolean(document.querySelector('.entrada'));
   avisarSituacao('');
   let mudou = false;
   try {
@@ -274,7 +314,7 @@ async function sincronizar() {
     mudou = true; // algo pode ter chegado antes do erro
   }
   sincronizando = false;
-  if (mudou && !estaOcupada()) desenhar();
+  if ((mudou || naEntrada) && !estaOcupada()) desenhar();
   else atualizarSituacao();
   if (sincronizarDeNovo) agendarSincronizacao();
 }
@@ -421,6 +461,7 @@ function avisarSituacao(texto) {
 }
 
 function atualizarSituacao() {
+  if (document.querySelector('.entrada')) { mostrarPartes(telaEntrada()); return; }
   document.querySelectorAll('.situacao-sincronizar').forEach(el => el.replaceWith(situacaoSincronizar()));
 }
 
@@ -438,17 +479,17 @@ function situacaoSincronizar() {
 function configGoogle() {
   const conta = lerConta();
   if (!podeUsarGoogle()) {
-    return cartao('Celular e iPad juntos', null, criar('p', { classe: 'detalhe', texto: 'A sincronização só funciona no endereço publicado do app.' }));
+    return cartao('Sua conta Google', null, criar('p', { classe: 'detalhe', texto: 'A sincronização só funciona no endereço publicado do app.' }));
   }
   carregarGoogle().catch(() => {});
-  return cartao('Celular e iPad juntos', null,
+  return cartao('Sua conta Google', null,
     conta ? criar('p', { texto: 'Conta: ' + conta.email })
       : criar('p', { texto: 'Entre com o Google para ver os mesmos dados nos dois aparelhos. Eles ficam num arquivo no seu Drive, e o app não enxerga seus outros arquivos.' }),
     situacaoSincronizar(),
     conta ? null : botao('Entrar com o Google', 'principal', conectar),
     conta ? linhaMarcar('Mostrar meu Google Agenda', lerConfig('agendaGoogle', false), ligarAgendaGoogle, null, 'sem-risco') : null,
     conta ? criar('p', { classe: 'detalhe', texto: 'A autorização do Google dura cerca de 1 hora. Depois disso, o app segue funcionando e guarda tudo aqui até você tocar em Conectar.' }) : null,
-    conta ? botao('Sair desta conta', 'perigo', confirmarSaida) : null);
+    conta ? botao('Sair da conta', 'suave', confirmarSaida) : null);
 }
 
 function ligarAgendaGoogle(ligar) {
@@ -461,16 +502,24 @@ function ligarAgendaGoogle(ligar) {
 }
 
 function confirmarSaida() {
-  const pendente = lerGuardado(CHAVE_PENDENTE);
-  const janela = abrirJanela('Sair desta conta?',
-    criar('p', { texto: 'O app vai apagar os dados deste aparelho. O que já foi sincronizado continua no seu Google Drive.' }),
-    pendente ? criar('p', { classe: 'erro', texto: 'Há mudanças que ainda não foram enviadas. Sincronize ou exporte um backup antes.' }) : null,
+  const falta = Boolean(lerGuardado(CHAVE_PENDENTE) || problemaSincronizar || !lerGuardado(CHAVE_SINCRONIZADO));
+  const sair = async () => {
+    if (!await limparAparelho()) return;
+    janela.close();
+    irPara('hoje');
+    desenhar();
+  };
+  const janela = abrirJanela('Sair da conta?',
+    criar('p', { texto: 'O app apaga os dados deste aparelho e volta para a página de login. O que já foi sincronizado continua no seu Google Drive e volta quando você entrar de novo.' }),
+    falta ? criar('p', { classe: 'erro', texto: 'Há mudanças que ainda não foram enviadas. Se sair agora sem enviar, elas se perdem.' }) : null,
+    falta ? (conectado() ? botao('Enviar e sair', 'principal', async () => {
+      await sincronizar();
+      if (!sincronizando && !lerGuardado(CHAVE_PENDENTE) && !problemaSincronizar) sair();
+      else mostrarAviso('Ainda não terminei de enviar. Tente de novo em instantes.');
+    }) : botao('Conectar para enviar', 'principal', () => { janela.close(); conectar(); }))
+      : botao('Sair', 'principal', sair),
     botao('Exportar backup', 'suave', exportarBackup),
-    botao('Sair e limpar este aparelho', 'perigo', async () => {
-      if (!await limparAparelho()) return;
-      janela.close();
-      irPara('hoje');
-    }),
+    falta ? botao('Sair sem enviar', 'perigo', sair) : null,
     botao('Cancelar', 'link', () => janela.close()));
 }
 

@@ -469,3 +469,9 @@ details[open] > summary::after { content: "-"; }
   .lista-gastos { columns: 2; column-gap: 36px; }
   .lista-gastos .gasto { break-inside: avoid; }
 }
+
+/* Configurações por assunto */
+.titulo-grupo { margin: 10px 4px -4px; color: var(--forte); font-size: 20px; }
+.titulo-grupo:first-child { margin-top: 0; }
+.varias-colunas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); column-gap: 24px; align-items: end; }
+.com-espaco { row-gap: 14px; margin-top: 10px; }

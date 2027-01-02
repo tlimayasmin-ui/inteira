@@ -258,16 +258,17 @@ function camposDaAtividade(a, aoTirar) {
 /* ---------- Configurações ---------- */
 
 function configTreino() {
-  if (!areasAtivas().includes('treino')) return [];
+
   const meta = lista({ 0: 'Sem meta', ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => [n, n + (n === 1 ? ' dia' : ' dias')])) }, lerConfig('metaTreino', 0));
   meta.addEventListener('change', () => { salvarConfig('metaTreino', Number(meta.value)); mostrarAviso('Salvo'); });
   const parte = criar('input', { type: 'text', maxlength: 30, value: lerConfig('parteCorpo', ''), autocomplete: 'off', placeholder: 'Ex.: o joelho' });
   parte.addEventListener('change', () => { salvarConfig('parteCorpo', parte.value.trim()); mostrarAviso('Salvo'); });
-  const c = cartao('Treino', null, criar('div', { classe: 'grupo' }, campo('Meta de dias por semana', meta), campo('Acompanhar uma parte do corpo (opcional)', parte)),
+  const c = cartao('Treino', null, criar('div', { classe: 'varias-colunas com-espaco' }, campo('Meta de dias por semana', meta), campoDiaDeMedida(),
+      campo('Parte do corpo para acompanhar', parte)),
     criar('div', { classe: 'titulo-cartao separado' }, criar('h3', { texto: 'Modalidades' }), botaoMais('Nova modalidade', () => formularioModalidade(null))),
-    modalidades().map(m => itemDeConfig(m.nome, '', () => formularioModalidade(m))));
+    criar('div', { classe: 'em-duas' }, modalidades().map(m => itemDeConfig(m.nome, '', () => formularioModalidade(m)))));
   c.id = 'config-treino';
-  return [c];
+  return comClasse(c, 'largo');
 }
 
 function formularioModalidade(m) {
