@@ -1,7 +1,8 @@
 // servico.js: guarda uma cópia do app no aparelho, para abrir sem internet.
 // Só guarda os arquivos do app e as letras (fontes). Nunca guarda dados da pessoa.
 
-const GUARDADOS = 'inteira-arquivos-5';
+// A cada publicação, aumentar este número aqui e em VERSAO_APP (app.js).
+const GUARDADOS = 'inteira-arquivos-6';
 const ARQUIVOS = [
   './', 'index.html', 'style.css', 'manifest.json',
   'dados.js', 'banco.js', 'google.js', 'financas-calculos.js', 'financas.js', 'caixinhas.js', 'compartilhadas.js', 'hoje.js', 'agenda.js', 'saude.js', 'estudos.js',

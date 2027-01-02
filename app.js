@@ -188,7 +188,26 @@ function abrirTela() {
 }
 
 function mostrarPartes(partes) {
-  document.getElementById('conteudo').replaceChildren(...partes.filter(Boolean));
+  document.getElementById('conteudo').replaceChildren(...[temVersaoNova ? faixaDeVersaoNova() : null, ...partes].filter(Boolean));
+}
+
+/* ---------- Versão nova ---------- */
+// A cada publicação, aumentar este número aqui e em servico.js.
+const VERSAO_APP = 6;
+let temVersaoNova = false;
+
+function faixaDeVersaoNova() {
+  return criar('div', { classe: 'versao-nova', role: 'status' },
+    criar('span', { classe: 'cresce', texto: 'Tem versão nova do Inteira.' }),
+    botao('Atualizar', 'suave', () => { salvarPaginaAgora(); location.reload(); }));
+}
+
+// O servico.js novo guarda os arquivos numa pasta com número maior que o desta tela.
+async function conferirVersao() {
+  const numeros = (await caches.keys()).filter(n => n.startsWith('inteira-arquivos-')).map(n => Number(n.slice(17)));
+  if (temVersaoNova || !numeros.some(n => n > VERSAO_APP)) return;
+  temVersaoNova = true;
+  document.getElementById('conteudo').prepend(faixaDeVersaoNova()); // não redesenha, para não atrapalhar quem escreve
 }
 
 const TELAS = { hoje: () => telaHoje(), configuracoes: () => telaConfiguracoes(), agenda: () => telaAgenda(), financas: () => telaFinancas(),
@@ -258,5 +277,11 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 
 // Guarda uma cópia do app para abrir sem internet (só funciona publicado).
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('servico.js').catch(() => {});
+  const verVersao = () => conferirVersao().catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', verVersao);
+  navigator.serviceWorker.register('servico.js').then(registro => {
+    verVersao();
+    // Ao voltar para o app, procura versão nova.
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) registro.update().then(verVersao).catch(() => {}); });
+  }).catch(() => {});
 }
