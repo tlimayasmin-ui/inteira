@@ -124,6 +124,8 @@ function guardarMovimento(id, m) {
 
 function cartaoResumo() {
   const r = resumoDoMes(mesAberto);
+  const d = disponivelNoMes(mesAberto);
+  if (d) return cartaoDisponivel(d, r);
   const caixinha = (nome, centavos) => criar('div', {}, nome, criar('div', { classe: 'numero-medio', texto: emReais(centavos) }));
   return criar('section', { classe: 'cartao' },
     criar('h2', { classe: 'acima', texto: 'Livre depois das contas do mês' }),
@@ -137,6 +139,27 @@ function cartaoResumo() {
         (r.entrou ? ', ' + Math.round(r.guardou / r.entrou * 100) + '% do que entrou.' : '.') }) : null,
       r.guardou < 0 ? criar('p', { texto: 'Você resgatou ' + emReais(-r.guardou) + ' das caixinhas.' }) : null) : null,
     comprometidoNoCartao(mesAberto) ? criar('p', { classe: 'detalhe', texto: 'As compras do cartão contam no mês em que a fatura vence.' }) : null);
+}
+
+// Com o saldo informado, mostra a conta inteira: saldo + entradas - saídas.
+function cartaoDisponivel(d, r) {
+  const passado = mesAberto < mesDe(hoje());
+  const comMais = v => (v > 0 ? '+ ' : '') + emReais(v);
+  const linha = (nome, centavos) => centavos ? linhaValor(nome, comMais(centavos)) : null;
+  return criar('section', { classe: 'cartao' },
+    criar('div', { classe: 'em-duas' },
+      criar('div', {},
+        criar('h2', { classe: 'acima', texto: passado ? 'Saldo no fim do mês' : 'Livre depois das contas do mês' }),
+        criar('div', { classe: 'numero-grande' + (d.livre < 0 ? ' erro' : ''), texto: emReais(d.livre) }),
+        criar('p', { classe: 'detalhe', texto: passado ? 'É com este valor que o mês seguinte começa.'
+          : 'Conta o que já está no app, com os previstos e as faturas em aberto. O que sobrar passa para o mês seguinte.' })),
+      criar('div', { classe: 'conta-do-saldo' },
+        linhaValor(d.informado ? 'Saldo informado em ' + dataCurta(d.informado) : 'Saldo do mês anterior (' + nomeDoMes(somarMeses(mesAberto, -1)).split(' ')[0] + ')', emReais(d.comeco)),
+        linha(d.informado ? 'Entrou depois' : 'Entrou', d.entrou), linha('Ainda vai entrar', d.vaiEntrar),
+        linha(d.informado ? 'Saiu depois' : 'Saiu', d.saiu), linha('Ainda vai sair', d.vaiSair),
+        linhaValor(passado ? 'Total: saldo no fim do mês' : 'Total: livre no mês', emReais(d.livre), 'forte'))),
+    r.saiu ? criar('p', { classe: 'detalhe', texto: 'Seus gastos do mês, com as compras do cartão: ' + emReais(r.saiu) + '.' }) : null,
+    r.guardou > 0 ? criar('p', { classe: 'detalhe', texto: 'Você guardou ' + emReais(r.guardou) + (r.entrou ? ', ' + Math.round(r.guardou / r.entrou * 100) + '% do que entrou.' : '.') }) : null);
 }
 
 function graficoDeMeses(meses, valores, destaque) {

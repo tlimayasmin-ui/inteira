@@ -29,7 +29,6 @@ function movimentosDaConta() {
 // O saldo informado já inclui tudo o que aconteceu antes dele.
 // No mesmo dia, só conta o que foi anotado à mão depois ("em" é a hora em que o saldo foi informado).
 function contaDepoisDoSaldo(i, inicial) {
-  if (i.data > hoje()) return false;
   if (i.data !== inicial.data) return i.data > inicial.data;
   return Boolean(inicial.em) && !i.doExtrato && i.quando > inicial.em;
 }
@@ -50,6 +49,26 @@ function saldoDaConta() {
     grupos[i.grupo] = (grupos[i.grupo] || 0) + i.centavos;
   });
   return { inicial, saldo: inicial.centavos + entrou + saiu, entrou, saiu, antes, futuros, grupos };
+}
+
+// O dinheiro disponível de um mês: saldo + entradas - saídas. O que sobra num mês abre o seguinte.
+// Do mês atual em diante entram também os previstos e as faturas em aberto.
+// Devolve null quando não há saldo informado, ou quando ele foi informado depois deste mês.
+function disponivelNoMes(mes) {
+  const inicial = lerConfig('saldoConta', null);
+  if (!inicial || mes < mesDe(inicial.data)) return null;
+  const itens = movimentosDaConta().filter(i => contaDepoisDoSaldo(i, inicial));
+  const atual = mesDe(hoje());
+  let comeco = inicial.centavos;
+  for (let m = mesDe(inicial.data); ; m = somarMeses(m, 1)) {
+    const r = { comeco, entrou: 0, saiu: 0, vaiEntrar: 0, vaiSair: 0, informado: m === mesDe(inicial.data) ? inicial.data : '' };
+    const por = (centavos, aconteceu) => { r[centavos > 0 ? (aconteceu ? 'entrou' : 'vaiEntrar') : (aconteceu ? 'saiu' : 'vaiSair')] += centavos; };
+    itens.filter(i => mesDe(i.data) === m).forEach(i => por(i.centavos, i.data <= hoje()));
+    if (m >= atual) contasDoMes(m).filter(c => !c.paga).forEach(c => por(c.entrada ? c.centavos : -c.centavos, false));
+    r.livre = comeco + r.entrou + r.saiu + r.vaiEntrar + r.vaiSair;
+    if (m === mes) return r;
+    comeco = r.livre;
+  }
 }
 
 function guardarSaldo(centavos, data) {
