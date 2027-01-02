@@ -40,7 +40,7 @@ function itensDosDias(dias) {
   }
   if (ativas.includes('financas')) {
     [...new Set(dias.map(mesDe))].forEach(mes => contasDoMes(mes).filter(c => !c.paga && mesDe(c.data) === mes).forEach(c =>
-      por(c.data, { nome: c.nome + ', ' + emReais(c.centavos), cor: 'financas', tipo: 'conta',
+      por(c.data, { nome: (c.entrada ? 'Receber: ' : '') + c.nome + ', ' + emReais(c.centavos), cor: 'financas', tipo: 'conta',
         abrir: () => { mesAberto = mes; irPara('financas'); } })));
   }
   if (ativas.includes('treino')) {
@@ -127,7 +127,8 @@ function cartaoSemana() {
   const colunas = dias.map(d => colunaDoDia(d, itens.get(d)));
   const semana = criar('div', { classe: 'semana', tabindex: '0', role: 'group', 'aria-label': titulo }, colunas);
   // No celular as colunas passam para o lado: começa no dia escolhido.
-  setTimeout(() => { semana.scrollLeft = colunas[dias.indexOf(diaAberto)].offsetLeft; }, 0);
+  const escolhida = colunas[dias.indexOf(diaAberto)];
+  setTimeout(() => { semana.scrollLeft = escolhida.offsetLeft; }, 0);
   return criar('section', { classe: 'cartao cartao-semana', id: 'semana' },
     criar('div', { classe: 'titulo-cartao' },
       botaoIcone('voltar', 'Semana anterior', () => mudar(-7)),

@@ -14,7 +14,7 @@ function telaFinancas() {
     criar('div', { classe: 'grade' },
       comClasse(cartaoFrase(), 'largo'), cartaoSaldo(), lerConfig('saldoConta', null) ? comClasse(cartaoResumo(), 'largo') : cartaoResumo(), comClasse(cartaoAPagar(), 'largo'),
       parOuLinha(cartaoComprometido()), parOuLinha(cartaoCaixinhas()), comClasse(cartaoCompartilhadas(), 'largo'),
-      comClasse(cartaoParaOndeFoi(), 'largo'), comClasse(cartaoMovimentacoes(), 'largo'))
+      comClasse(cartaoOrcamento(), 'largo'), comClasse(cartaoParaOndeFoi(), 'largo'), comClasse(cartaoMovimentacoes(), 'largo'))
   ];
 }
 
@@ -130,7 +130,8 @@ function cartaoResumo() {
     r.entrou ? criar('div', { classe: 'numero-grande', texto: emReais(r.livre) })
       : vazio('Lance o que entrou neste mês para ver quanto fica livre.'),
     criar('div', { classe: 'tres-numeros' }, caixinha('Entrou', r.entrou), caixinha('Saiu', r.saiu), caixinha('Sobrou', r.sobrou)),
-    r.falta || r.guardou ? criar('div', { classe: 'separado' },
+    r.falta || r.guardou || r.aReceber ? criar('div', { classe: 'separado' },
+      r.aReceber ? criar('p', { texto: 'Ainda há ' + emReais(r.aReceber) + ' previstos para receber. Com eles, ficariam livres ' + emReais(r.livre + r.aReceber) + '.' }) : null,
       r.falta ? criar('p', { texto: 'Ainda faltam ' + emReais(r.falta) + ' de contas a pagar.' }) : null,
       r.guardou > 0 ? criar('p', { texto: 'Você guardou ' + emReais(r.guardou) +
         (r.entrou ? ', ' + Math.round(r.guardou / r.entrou * 100) + '% do que entrou.' : '.') }) : null,
@@ -186,29 +187,37 @@ function formularioCartao(c) {
   });
 }
 
-/* ---------- A pagar ---------- */
+/* ---------- Despesas e receitas previstas ---------- */
 
 function cartaoAPagar() {
   const itens = contasDoMes(mesAberto);
-  const abertas = itens.filter(i => !i.paga);
-  return cartao('A pagar', botaoMais('Nova conta', () => formularioConta(null)),
-    abertas.length ? linhaValor('Falta pagar', emReais(somar(abertas)), 'forte') : null,
-    criar('div', { classe: 'em-duas' }, abertas.map(linhaAPagar)),
-    !itens.length ? vazio('Nenhuma conta neste mês. As contas fixas que você cadastrar aparecem aqui todo mês.')
-      : !abertas.length ? vazio('Tudo pago neste mês.') : null,
-    criar('div', { classe: 'em-duas' }, itens.filter(i => i.paga).map(linhaAPagar)));
+  const grupo = (titulo, falta, pronto, doGrupo) => {
+    if (!doGrupo.length) return null;
+    const abertas = doGrupo.filter(i => !i.paga);
+    return criar('div', { classe: 'grupo-previsto' }, criar('h3', { texto: titulo }),
+      abertas.length ? linhaValor(falta, emReais(somar(abertas)), 'forte') : criar('p', { classe: 'detalhe', texto: pronto }),
+      criar('div', { classe: 'em-duas' }, [...abertas, ...doGrupo.filter(i => i.paga)].map(linhaAPagar)));
+  };
+  return cartao('Despesas e receitas previstas', null,
+    grupo('A receber', 'Falta receber', 'Tudo recebido neste mês.', itens.filter(i => i.entrada)),
+    grupo('A pagar', 'Falta pagar', 'Tudo pago neste mês.', itens.filter(i => !i.entrada)),
+    !itens.length ? vazio('Nada previsto neste mês. Inclua o que você já sabe que vai pagar ou receber.') : null,
+    criar('div', { classe: 'acoes-saldo' },
+      botao('Nova despesa prevista', 'suave', () => formularioConta(null, 'gasto')),
+      botao('Nova receita prevista', 'suave', () => formularioConta(null, 'entrada'))));
 }
 
 function linhaAPagar(item) {
   const atrasada = !item.paga && item.data < hoje();
   const caixa = criar('input', { type: 'checkbox', checked: item.paga });
   caixa.addEventListener('change', () => marcarPaga(item, caixa));
-  const quando = atrasada ? 'venceu ' + dataCurta(item.data).slice(0, 5) : 'dia ' + Number(item.data.slice(8));
+  const quando = atrasada ? (item.entrada ? 'era para ' : 'venceu ') + dataCurta(item.data).slice(0, 5)
+    : (item.entrada ? 'recebe dia ' : 'vence dia ') + Number(item.data.slice(8));
   return criar('div', { classe: 'linha-editavel' },
     criar('label', { classe: 'linha' }, caixa,
-      criar('span', { classe: 'cresce', texto: item.nome + ', ' + quando }),
-      criar('span', { classe: 'quantia' + (atrasada ? ' erro' : ''), texto: emReais(item.centavos) })),
-    item.tipo === 'conta' ? botaoIcone('editar', 'Editar conta: ' + item.nome, () => formularioConta(item.conta)) : null);
+      criar('span', { classe: 'cresce' }, item.nome, criar('span', { classe: 'detalhe detalhe-abaixo', texto: quando + (item.parcela ? ', parcela ' + item.parcela : '') })),
+      criar('span', { classe: 'quantia' + (item.entrada ? ' entrada' : atrasada ? ' erro' : ''), texto: (item.entrada ? '+ ' : '') + emReais(item.centavos) })),
+    item.tipo === 'conta' ? botaoIcone('editar', 'Editar: ' + item.nome, () => formularioConta(item.conta)) : null);
 }
 
 function marcarPaga(item, caixa) {
@@ -225,7 +234,7 @@ function marcarPaga(item, caixa) {
     caixa.checked = false; // só marca depois de confirmar o valor
     formularioPagamento(item);
   } else {
-    excluirComDesfazer('movimentos', idDoPagamento(item.conta, item.mes), 'Pagamento desmarcado');
+    excluirComDesfazer('movimentos', idDoPagamento(item.conta, item.chave), item.entrada ? 'Recebimento desmarcado' : 'Pagamento desmarcado');
   }
 }
 
@@ -235,23 +244,29 @@ function formularioPagamento(item) {
   const data = criar('input', { type: 'date', value: hoje() });
   const forma = criarListaDeFormas('nao', '');
   // Se no mês passado esta conta foi dividida, já vem dividida com a mesma pessoa.
-  const anterior = buscar('movimentos', idDoPagamento(item.conta, somarMeses(item.mes, -1)));
+  const anterior = buscar('movimentos', idDoPagamento(item.conta, item.conta.repete === 'semanal' ? somarDias(item.chave, -7) : somarMeses(item.mes, -1)));
   const divisao = camposDeDivisao(valor, { pessoa: anterior ? anterior.pessoa : '', pagou: anterior ? anterior.pagou : 'eu' });
   const campoForma = campo('Como pagou?', forma);
   const ajustar = () => { campoForma.hidden = divisao.pagouPessoa(); };
   divisao.aoMudar(ajustar);
   ajustar();
   abrirFormulario({
-    titulo: 'Pagar: ' + item.nome,
-    campos: [criar('div', { classe: 'lado-a-lado' }, campo('Quanto foi?', valor), campo('Quando?', data)), divisao.el, campoForma],
+    titulo: (item.entrada ? 'Receber: ' : 'Pagar: ') + item.nome,
+    campos: [criar('div', { classe: 'lado-a-lado' }, campo('Quanto foi?', valor), campo('Quando?', data)),
+      ...(item.entrada ? [] : [divisao.el, campoForma])],
     salvar: () => {
       const centavos = lerCentavos(valor.value);
       if (!centavos) return 'Preencha o valor, como 80 ou 80,50.';
       if (!ehData(data.value)) return 'Escolha a data.';
+      if (item.entrada) {
+        guardarMovimento(idDoPagamento(item.conta, item.chave), { tipo: 'entrada', descricao: item.nome, centavos, data: data.value,
+          forma: 'nao', cartao: '', parcelas: 1, primeiroMes: '', categoria: item.conta.categoria });
+        return '';
+      }
       const dividido = divisao.ler(centavos);
       if (dividido.erro) return dividido.erro;
       const pagamento = divisao.pagouPessoa() ? { forma: 'nao', cartao: '' } : lerForma(forma);
-      guardarMovimento(idDoPagamento(item.conta, item.mes), { tipo: 'gasto', descricao: item.nome, centavos, data: data.value,
+      guardarMovimento(idDoPagamento(item.conta, item.chave), { tipo: 'gasto', descricao: item.nome, centavos, data: data.value,
         ...pagamento, ...dividido, parcelas: 1, categoria: item.conta.categoria,
         primeiroMes: pagamento.cartao ? mesDaFatura(acharCartao(pagamento.cartao), data.value) : '' });
       return '';
@@ -259,33 +274,92 @@ function formularioPagamento(item) {
   });
 }
 
-function formularioConta(conta) {
+// Despesa ou receita que a pessoa já sabe que vem. "tipoNovo" é o botão que ela tocou.
+function formularioConta(conta, tipoNovo) {
+  const tipo = lista({ gasto: 'Despesa (vou pagar)', entrada: 'Receita (vou receber)' }, conta ? conta.tipo || 'gasto' : tipoNovo || 'gasto');
   const nome = criar('input', { type: 'text', maxlength: 80, value: conta ? conta.nome : '', autocomplete: 'off', placeholder: 'Ex.: luz' });
   const valor = campoDeValor(conta ? conta.centavos : 0);
-  const repete = lista({ mensal: 'Todo mês', nao: 'Só uma vez' }, conta ? conta.repete : 'mensal');
   const data = criar('input', { type: 'date', value: conta ? conta.data : hoje() });
-  const categoria = listaDeCategorias(conta ? conta.categoria : '');
-  ligarSugestao(nome, categoria, Boolean(conta));
+  const repete = lista({ nao: 'Não repete', semanal: 'Toda semana', mensal: 'Todo mês' }, conta ? conta.repete : 'mensal');
+  const fim = lista({ sempre: 'Sem fim', mes: 'Até um mês', vezes: 'Por número de parcelas' },
+    conta && conta.vezes ? 'vezes' : conta && conta.ate ? 'mes' : 'sempre');
+  const ate = criar('select');
+  const vezes = criar('input', { type: 'text', inputmode: 'numeric', maxlength: 3, autocomplete: 'off', placeholder: 'Ex.: 10', value: conta && conta.vezes ? conta.vezes : '' });
+  const categoria = listaDeCategorias(conta ? conta.categoria : '', tipo.value);
+  ligarSugestao(nome, categoria, Boolean(conta), tipo);
+  const campoValor = campo('', valor);
   const campoData = campo('', data);
-  const ajustar = () => { campoData.firstChild.textContent = repete.value === 'mensal' ? 'Primeiro vencimento' : 'Vencimento'; };
-  repete.addEventListener('change', ajustar);
+  const campoFim = campo('Até quando?', fim);
+  const campoAte = campo('Último mês', ate);
+  const campoVezes = campo('Quantas parcelas?', vezes);
+  const resumo = criar('p', { classe: 'detalhe', 'aria-live': 'polite' });
+
+  // Os meses da lista começam no primeiro vencimento.
+  const preencherMeses = escolhido => {
+    const inicio = ehData(data.value) ? mesDe(data.value) : mesDe(hoje());
+    const meses = Array.from({ length: 120 }, (_, i) => somarMeses(inicio, i));
+    if (escolhido > inicio && !meses.includes(escolhido)) meses.push(escolhido);
+    ate.replaceChildren(...meses.map(m => criar('option', { value: m, texto: nomeDoMes(m, true) })));
+    ate.value = meses.includes(escolhido) ? escolhido : inicio;
+  };
+  const lerFim = () => {
+    const comFim = repete.value !== 'nao';
+    return { ate: comFim && fim.value === 'mes' ? ate.value : '', vezes: comFim && fim.value === 'vezes' ? Number(vezes.value.trim()) : 0 };
+  };
+  const ajustar = () => {
+    const receita = tipo.value === 'entrada';
+    const repetido = repete.value !== 'nao';
+    campoValor.firstChild.textContent = repetido ? 'Valor de cada vez' : 'Valor';
+    campoData.firstChild.textContent = (repetido ? 'Primeiro ' : '') + (receita ? (repetido ? 'recebimento' : 'Recebimento') : (repetido ? 'vencimento' : 'Vencimento'));
+    campoFim.hidden = !repetido;
+    campoAte.hidden = !repetido || fim.value !== 'mes';
+    campoVezes.hidden = !repetido || fim.value !== 'vezes';
+    const f = lerFim();
+    const centavos = lerCentavos(valor.value);
+    resumo.hidden = !repetido || !ehData(data.value) || (fim.value === 'vezes' && !ehInteiro(f.vezes, 1, 600));
+    if (resumo.hidden) return;
+    const texto = textoDaRepeticao({ data: data.value, repete: repete.value, ...f });
+    let total = '';
+    if (f.vezes) {
+      const ultima = repete.value === 'semanal' ? somarDias(data.value, (f.vezes - 1) * 7)
+        : dataNoMes(somarMeses(mesDe(data.value), f.vezes - 1), Number(data.value.slice(8)));
+      total = ' A última é em ' + dataCurta(ultima) + '.' + (centavos ? ' No total, ' + emReais(centavos * f.vezes) + '.' : '');
+    }
+    resumo.textContent = texto.charAt(0).toUpperCase() + texto.slice(1) + '.' + total;
+  };
+  preencherMeses(conta && conta.ate ? conta.ate : somarMeses(mesDe(data.value), 11));
+  tipo.addEventListener('change', () => { preencherCategorias(categoria, sugerirCategoria(nome.value, tipo.value), tipo.value); ajustar(); });
+  data.addEventListener('change', () => { preencherMeses(ate.value); ajustar(); });
+  [repete, fim, ate].forEach(el => el.addEventListener('change', ajustar));
+  [valor, vezes].forEach(el => el.addEventListener('input', ajustar));
   ajustar();
+
+  const jaPaga = Boolean(conta) && listar('movimentos').some(m => m.id.startsWith(idDoPagamento(conta, '')));
   abrirFormulario({
-    titulo: conta ? 'Editar conta' : 'Nova conta',
-    campos: [campo('Nome', nome), campo('Valor (se varia, uma média)', valor),
-      criar('div', { classe: 'lado-a-lado' }, campo('Repete?', repete), campoData), campo('Categoria', categoria),
-      conta ? criar('p', { classe: 'detalhe', texto: 'O que já foi pago não muda.' }) : null],
+    titulo: conta ? 'Editar previsão' : 'Nova previsão',
+    campos: [campo('O que é?', tipo), campo('Nome', nome),
+      criar('div', { classe: 'lado-a-lado' }, campoValor, campoData),
+      campo('Repete?', repete), campoFim, campoAte, campoVezes, resumo,
+      campo('Categoria', categoria),
+      criar('p', { classe: 'detalhe', texto: conta ? 'O que já foi pago ou recebido não muda.'
+        : 'Se o valor varia, use uma média. Você confirma o valor certo quando pagar ou receber.' })],
     salvar: () => {
       const centavos = lerCentavos(valor.value);
-      if (!nome.value.trim()) return 'Escreva o nome da conta.';
+      if (!nome.value.trim()) return 'Escreva o nome.';
       if (!centavos) return 'Preencha o valor, como 80 ou 80,50.';
-      if (!ehData(data.value)) return 'Escolha o vencimento.';
-      if (categoria.value) lembrarCategoria(nome.value, categoria.value);
-      salvarRegistro('contas', { id: conta ? conta.id : undefined, nome: nome.value.trim(), centavos,
-        repete: repete.value, data: data.value, categoria: categoria.value });
+      if (!ehData(data.value)) return 'Escolha a data.';
+      const f = lerFim();
+      if (repete.value !== 'nao' && fim.value === 'vezes' && !ehInteiro(f.vezes, 1, 600)) return 'Escreva quantas parcelas são, de 1 a 600.';
+      // Cada pagamento fica ligado à sua semana ou ao seu mês: trocar faria o que já foi pago aparecer de novo.
+      if (jaPaga && (repete.value !== conta.repete || tipo.value !== (conta.tipo || 'gasto'))) {
+        return 'Já há lançamentos desta previsão, então o tipo e a repetição não mudam mais. Escolha até que mês ela vai e crie outra.';
+      }
+      if (categoria.value) lembrarCategoria(nome.value, categoria.value, tipo.value);
+      salvarRegistro('contas', { id: conta ? conta.id : undefined, tipo: tipo.value, nome: nome.value.trim(), centavos,
+        repete: repete.value, data: data.value, categoria: categoria.value, ...f });
       return '';
     },
-    excluir: conta ? () => excluirComDesfazer('contas', conta.id, 'Conta excluída. O que já foi pago continua.') : null
+    excluir: conta ? () => excluirComDesfazer('contas', conta.id, 'Previsão excluída. O que já foi pago ou recebido continua.') : null
   });
 }
 
@@ -469,7 +543,7 @@ function formularioMovimento(m, rascunho, comQuem) {
   abrirFormulario({
     titulo: m ? 'Editar lançamento' : 'Novo lançamento',
     campos: [
-      pagamentoDeConta ? criar('p', { classe: 'detalhe', texto: 'Este é o pagamento de uma conta. Se excluir, ela volta para A pagar.' })
+      pagamentoDeConta ? criar('p', { classe: 'detalhe', texto: 'Este lançamento veio dos previstos. Se excluir, ele volta para a lista.' })
         : estorno ? criar('p', { classe: 'detalhe', texto: 'Este é um estorno: o valor desconta dos gastos e da fatura.' }) : campo('Entrou ou saiu?', tipo),
       campo('O que foi?', descricao),
       criar('div', { classe: 'lado-a-lado' }, campo('Valor total', valor), campo('Data', data)),
@@ -514,7 +588,7 @@ function configFinancas() {
 
   const cartoes = listar('cartoes');
   // Conta única já paga sai da lista, mas não é apagada.
-  const contas = listar('contas').filter(c => c.repete === 'mensal' || !buscar('movimentos', idDoPagamento(c, mesDe(c.data))))
+  const contas = listar('contas').filter(c => c.repete !== 'nao' || !buscar('movimentos', idDoPagamento(c, mesDe(c.data))))
     .sort((a, b) => a.nome.localeCompare(b.nome));
   return [
     comClasse(cartao('Categorias', botaoMais('Nova categoria', () => formularioCategoria(null)),
@@ -526,9 +600,8 @@ function configFinancas() {
       cartoes.length ? cartoes.map(c => itemDeConfig(c.nome, 'Fecha dia ' + c.fechamento + ' · vence dia ' + c.vencimento, () => formularioCartao(c)))
         : vazio('Nada por aqui ainda.')),
     configPessoas(),
-    comClasse(cartao('Contas', botaoMais('Nova conta', () => formularioConta(null)),
-      contas.length ? criar('div', { classe: 'em-duas' }, contas.map(c => itemDeConfig(c.nome, emReais(c.centavos) + ' · ' +
-        (c.repete === 'mensal' ? 'todo mês, dia ' + Number(c.data.slice(8)) : dataCurta(c.data)), () => formularioConta(c))))
+    comClasse(cartao('Despesas e receitas previstas', botaoMais('Nova previsão', () => formularioConta(null)),
+      contas.length ? criar('div', { classe: 'em-duas' }, contas.map(c => itemDeConfig(c.nome, (ehReceita(c) ? 'Receita · ' : 'Despesa · ') + emReais(c.centavos) + ' · ' + textoDaRepeticao(c), () => formularioConta(c))))
         : vazio('Nada por aqui ainda.')), 'largo')
   ];
 }

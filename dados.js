@@ -3,7 +3,7 @@
 
 const CHAVE_DADOS = 'inteira-dados';
 const CHAVE_ULTIMO_BACKUP = 'inteira-ultimo-backup';
-const VERSAO_DADOS = 7; // 2: Finanças. 3: caixinhas e contas compartilhadas. 4: saúde, estudos e treino. 5: importação de fatura e extrato. 6: saldo da conta. 7: repetição mensal
+const VERSAO_DADOS = 8; // 2: Finanças. 3: caixinhas e contas compartilhadas. 4: saúde, estudos e treino. 5: importação de fatura e extrato. 6: saldo da conta. 7: repetição mensal. 8: despesas e receitas previstas, orçamento
 
 // Áreas do menu. "Hoje" aparece sempre e por isso não está nesta lista.
 const AREAS_MENU = ['agenda', 'financas', 'treino', 'saude', 'estudos'];
@@ -175,8 +175,14 @@ const FORMATOS = {
     centavos: ehCentavos,
     categoria: ehTexto,
     data: ehData, // primeiro vencimento
-    repete: v => v === 'mensal' || v === 'nao'
+    repete: v => ['nao', 'semanal', 'mensal'].includes(v),
+    // As contas antigas não têm estes campos: são despesas sem fim marcado.
+    tipo: v => v === undefined || v === 'gasto' || v === 'entrada',
+    ate: v => v === undefined || ehMesOuVazio(v), // último mês em que se repete
+    vezes: v => v === undefined || ehInteiro(v, 0, 600) // número de parcelas (0 = não tem)
   },
+  // Quanto quer gastar por mês num grupo de categorias, a partir de "mes"
+  orcamentos: { grupo: ehTexto, mes: v => v !== '' && ehMesOuVazio(v), centavos: v => v === 0 || ehCentavos(v) },
   regras: { palavra: ehTexto, categoria: ehTexto }, // o que o app aprendeu quando a pessoa corrigiu
 
   // Saúde

@@ -84,7 +84,7 @@ function temDadosAqui() {
 
 function telaEntrada() {
   const conta = lerConta();
-  const montar = (...partes) => [criar('section', { classe: 'cartao boas-vindas entrada' },
+  const montar = (...partes) => [criar('section', { classe: 'cartao boas-vindas tela-entrada' },
     criar('img', { src: 'icones/icone-192.png', alt: '', width: 84, height: 84 }), partes)];
   if (sincronizando) {
     return montar(criar('h1', { texto: 'Buscando seus dados', tabindex: '-1' }),
@@ -297,7 +297,7 @@ async function sincronizar() {
   sincronizando = true;
   sincronizarDeNovo = false;
   clearTimeout(relogioSincronizar);
-  const naEntrada = Boolean(document.querySelector('.entrada'));
+  const naEntrada = Boolean(document.querySelector('.tela-entrada'));
   avisarSituacao('');
   let mudou = false;
   try {
@@ -461,7 +461,7 @@ function avisarSituacao(texto) {
 }
 
 function atualizarSituacao() {
-  if (document.querySelector('.entrada')) { mostrarPartes(telaEntrada()); return; }
+  if (document.querySelector('.tela-entrada')) { mostrarPartes(telaEntrada()); return; }
   document.querySelectorAll('.situacao-sincronizar').forEach(el => el.replaceWith(situacaoSincronizar()));
 }
 

@@ -201,10 +201,10 @@ function mediasRecentes() {
 // Quanto deve sobrar num mês, antes da compra nova.
 function previsaoDoMes(mes, entra, diaADia) {
   const r = resumoDoMes(mes);
-  const contas = contasDoMes(mes).filter(c => c.tipo === 'conta')
-    .reduce((total, c) => total + (c.paga ? minhaParteDe(buscar('movimentos', idDoPagamento(c.conta, c.mes))) : c.centavos), 0);
+  const contas = contasDoMes(mes).filter(c => c.tipo === 'conta' && !c.entrada)
+    .reduce((total, c) => total + (c.paga ? minhaParteDe(buscar('movimentos', idDoPagamento(c.conta, c.chave))) : c.centavos), 0);
   const parcelas = somar(lancamentosDoMes(mes).filter(i => i.m.tipo === 'gasto' && ehParcelado(i.m)));
-  return Math.max(r.entrou, entra) - contas - parcelas - Math.max(diaADiaNoMes(mes), diaADia) - r.guardou;
+  return Math.max(r.entrou + r.aReceber, entra) - contas - parcelas - Math.max(diaADiaNoMes(mes), diaADia) - r.guardou;
 }
 
 function simularCompra() {

@@ -166,7 +166,7 @@ function motivoParaNaoEntrar(l, fatura) {
   if (l.data > hoje()) return 'Ainda não aconteceu';
   const n = soPalavras(l.descricao);
   if (/\brend(imentos?)?\b/.test(n)) return '';
-  if (l.sentido === 'saida' && ehPagamentoDeFatura(l.descricao)) return 'Pagamento de fatura: marque a fatura como paga em A pagar';
+  if (l.sentido === 'saida' && ehPagamentoDeFatura(l.descricao)) return 'Pagamento de fatura: marque a fatura como paga em Despesas e receitas previstas';
   if (/\b(aplicacao|resgate|poupanca|cdb|rdb)\b/.test(n)) return 'Dinheiro guardado ou resgatado: anote na caixinha';
 
   if (/\b(entre contas|mesma titularidade|entre suas contas)\b/.test(n)) return 'Transferência entre as suas contas';
@@ -247,10 +247,10 @@ function compararUm(l, m, origem, idCartao, mes) {
   return null;
 }
 
-// Uma conta de "A pagar" que este gasto pode ter pago. Se houver dúvida entre duas, não escolhe.
+// Uma despesa ou receita prevista que esta linha pode ser. Se houver dúvida entre duas, não escolhe.
 function contaQueCombina(l, usadas) {
-  const proximas = [-1, 0, 1].flatMap(n => listar('contas').map(c => contaNoMes(c, somarMeses(mesDe(l.data), n))))
-    .filter(i => i && !i.paga && !usadas.has(idDoPagamento(i.conta, i.mes)) && distanciaEmDias(i.data, l.data) <= 10)
+  const proximas = [-1, 0, 1].flatMap(n => listar('contas').filter(c => ehReceita(c) === (l.sentido === 'entrada')).flatMap(c => contaNoMes(c, somarMeses(mesDe(l.data), n))))
+    .filter(i => !i.paga && !usadas.has(idDoPagamento(i.conta, i.chave)) && distanciaEmDias(i.data, l.data) <= 10)
     .sort((a, b) => distanciaEmDias(a.data, l.data) - distanciaEmDias(b.data, l.data));
   const diferenca = i => Math.abs(i.centavos - l.centavos) / i.centavos;
   const unica = itens => new Set(itens.map(i => i.conta.id)).size === 1 ? itens[0] : null;
@@ -319,14 +319,14 @@ function compararComApp(lidas, idCartao, mes) {
     definir(p.l, p.certo ? 'ok' : 'conferir', 'igual', p.nota || (p.certo ? '' : 'Parece que já está no app'));
   });
 
-  // 4. Contas de "A pagar", e o que sobrou é novo
+  // 4. Despesas e receitas previstas, e o que sobrou é novo
   const pagas = new Set();
   const pessoas = listar('pessoas').filter(p => soPalavras(p.nome));
   linhas.filter(l => !l.situacao).forEach(l => {
     if (l.excluida) { definir(l, 'fora', 'ignorar', 'Você já excluiu este lançamento'); return; }
-    const conta = l.sentido === 'saida' && !l.t ? contaQueCombina(l, pagas) : null;
+    const conta = (l.sentido === 'saida' || !idCartao) && !l.t ? contaQueCombina(l, pagas) : null;
     if (conta) {
-      pagas.add(idDoPagamento(conta.conta, conta.mes));
+      pagas.add(idDoPagamento(conta.conta, conta.chave));
       l.conta = conta;
       definir(l, 'nova', 'conta');
       return;
@@ -355,7 +355,7 @@ function formaDoExtrato(descricao) {
 // O lançamento que uma linha vira.
 function lancamentoDaLinha(l, idCartao, mes) {
   const vezes = l.t && l.acao === 'gasto' ? l.t : 1;
-  const entrada = l.acao === 'entrada';
+  const entrada = l.acao === 'entrada' || (l.acao === 'conta' && l.conta.entrada);
   return {
     tipo: entrada ? 'entrada' : 'gasto', descricao: l.conta && l.acao === 'conta' ? l.conta.nome : l.descricao,
     centavos: l.centavos * vezes, data: l.data,
@@ -381,7 +381,7 @@ function mudancasDaImportacao(linhas, idCartao, mes) {
     } else if (l.acao === 'saque' || l.acao === 'fatura') outros.push(registroForaDosMovimentos(l));
     else if (l.acao !== 'ignorar') {
       // O id vem da linha: importar o mesmo arquivo em dois aparelhos não repete nada.
-      const base = l.acao === 'conta' ? idDoPagamento(l.conta.conta, l.conta.mes) : 'importado:' + l.chave;
+      const base = l.acao === 'conta' ? idDoPagamento(l.conta.conta, l.conta.chave) : 'importado:' + l.chave;
       let id = base;
       for (let n = 2; buscar('movimentos', id) || reservados.has(id); n++) id = base + ':' + n;
       reservados.add(id);
@@ -595,7 +595,7 @@ function linhaDaConferencia(l, idCartao, atualizar, aoTrocar, seletores) {
   const estorno = Boolean(idCartao) && l.sentido === 'entrada';
   const acoes = {};
   if (l.par) acoes.igual = 'Já está: ' + l.par.m.descricao + ', ' + dataCurta(l.par.m.data);
-  if (l.conta) acoes.conta = 'Lançar e pagar a conta: ' + l.conta.nome;
+  if (l.conta) acoes.conta = (l.conta.entrada ? 'Lançar e marcar como recebida: ' : 'Lançar e pagar a conta: ') + l.conta.nome;
   if (l.saque) acoes.saque = 'Anotar como saque';
   if (l.fatura) acoes.fatura = 'Marcar como paga: ' + l.fatura.nome;
   if (idCartao) acoes.gasto = estorno ? 'Lançar como estorno' : l.t ? 'Lançar em ' + l.t + ' parcelas' : 'Lançar';

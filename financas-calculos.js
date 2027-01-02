@@ -285,10 +285,12 @@ function resumoDoMes(mes) {
   const entrou = somar(itens.filter(i => i.m.tipo === 'entrada'));
   const saiu = somar(itens.filter(i => i.m.tipo === 'gasto'));
   // As faturas em aberto não entram aqui: as compras delas já estão em "saiu".
-  const falta = somar(contasDoMes(mes).filter(c => !c.paga && c.tipo === 'conta'));
+  const abertas = contasDoMes(mes).filter(c => !c.paga && c.tipo === 'conta');
+  const falta = somar(abertas.filter(c => !c.entrada));
+  const aReceber = somar(abertas.filter(c => c.entrada)); // só entra no "livre" quando for recebido
   // Guardar na caixinha não é gasto, mas deixa de ficar livre.
   const guardou = guardadoNoMes(mes);
-  return { entrou, saiu, sobrou: entrou - saiu, falta, guardou, livre: entrou - saiu - falta - guardou };
+  return { entrou, saiu, sobrou: entrou - saiu, falta, aReceber, guardou, livre: entrou - saiu - falta - guardou };
 }
 
 // A fatura cobra a compra inteira, mesmo quando ela é dividida com alguém.
@@ -305,22 +307,44 @@ function comprometidoNoCartao(mes) {
   return somar(comprasNoCartao(mes));
 }
 
-/* ---------- A pagar ---------- */
+/* ---------- Despesas e receitas previstas ---------- */
 
-function idDoPagamento(conta, mes) {
-  return 'pagamento:' + conta.id + ':' + mes;
+// "chave" diz qual das vezes é: o mês, ou a segunda-feira da semana quando repete toda semana.
+function idDoPagamento(conta, chave) {
+  return 'pagamento:' + conta.id + ':' + chave;
 }
 
-// A conta está paga quando existe o lançamento do pagamento dela.
+function ehReceita(conta) { return conta.tipo === 'entrada'; }
+
+// Todas as vezes em que a conta cai num mês. Está paga quando existe o lançamento dela.
 function contaNoMes(conta, mes) {
   const inicio = mesDe(conta.data);
-  if (conta.repete === 'mensal' ? mes < inicio : mes !== inicio) return null;
-  const pagamento = buscar('movimentos', idDoPagamento(conta, mes));
-  return {
-    tipo: 'conta', conta, mes, nome: conta.nome, paga: Boolean(pagamento),
-    data: dataNoMes(mes, Number(conta.data.slice(8))),
-    centavos: pagamento ? pagamento.centavos : conta.centavos
-  };
+  if (mes < inicio || (conta.ate && conta.repete !== 'nao' && mes > conta.ate)) return [];
+  const dias = []; // [data, número da parcela]
+  if (conta.repete === 'semanal') {
+    const primeiro = mes + '-01';
+    let n = Math.max(0, Math.ceil((numeroDoDia(primeiro) - numeroDoDia(conta.data)) / 7));
+    for (let data = somarDias(conta.data, n * 7); mesDe(data) === mes; data = somarDias(data, 7)) dias.push([data, ++n]);
+  } else {
+    const [ano, m] = mes.split('-').map(Number);
+    const [anoInicio, mesInicio] = inicio.split('-').map(Number);
+    const numero = (ano - anoInicio) * 12 + m - mesInicio + 1;
+    if (conta.repete === 'mensal' || numero === 1) dias.push([dataNoMes(mes, Number(conta.data.slice(8))), numero]);
+  }
+  const vezes = conta.repete === 'nao' ? 0 : conta.vezes || 0;
+  return dias.filter(d => !vezes || d[1] <= vezes).map(([data, numero]) => {
+    const chave = conta.repete === 'semanal' ? inicioDaSemana(data) : mes;
+    const pagamento = buscar('movimentos', idDoPagamento(conta, chave));
+    return { tipo: 'conta', entrada: ehReceita(conta), conta, mes, chave, nome: conta.nome, paga: Boolean(pagamento), data,
+      parcela: vezes ? numero + ' de ' + vezes : '', centavos: pagamento ? pagamento.centavos : conta.centavos };
+  });
+}
+
+function textoDaRepeticao(conta) {
+  const dia = Number(conta.data.slice(8));
+  if (conta.repete === 'nao') return dataCurta(conta.data);
+  return (conta.repete === 'mensal' ? 'todo mês, dia ' + dia : 'toda semana, ' + DIAS_SEMANA[diaDaSemana(conta.data)].toLowerCase()) +
+    (conta.vezes ? ', ' + conta.vezes + (conta.vezes === 1 ? ' parcela' : ' parcelas') : conta.ate ? ', até ' + nomeDoMes(conta.ate, true) : '');
 }
 
 function faturaNoMes(idCartao, mes) {
@@ -342,13 +366,12 @@ function cartoesUsados() {
 // Contas e faturas de um mês. No mês atual entram também as atrasadas.
 function contasDoMes(mes) {
   const usados = cartoesUsados();
-  const itens = [...listar('contas').map(c => contaNoMes(c, mes)), ...usados.map(id => faturaNoMes(id, mes))];
+  const itens = [...listar('contas').flatMap(c => contaNoMes(c, mes)), ...usados.map(id => faturaNoMes(id, mes))];
   const atual = mesDe(hoje());
   if (mes === atual) {
     const atrasadas = (inicio, montar) => {
       for (let m = inicio; m < atual; m = somarMeses(m, 1)) {
-        const item = montar(m);
-        if (item && !item.paga) itens.push(item);
+        itens.push(...[montar(m)].flat().filter(item => item && !item.paga));
       }
     };
     const criadoNoMes = r => r.criadoEm ? mesDe(dataParaTexto(new Date(r.criadoEm))) : atual;
@@ -356,7 +379,7 @@ function contasDoMes(mes) {
       // Conta fixa só atrasa a partir do mês em que foi cadastrada.
       const inicio = mesDe(c.data);
       const cadastro = criadoNoMes(c);
-      atrasadas(c.repete === 'mensal' && cadastro > inicio ? cadastro : inicio, m => contaNoMes(c, m));
+      atrasadas(c.repete !== 'nao' && cadastro > inicio ? cadastro : inicio, m => contaNoMes(c, m));
     });
     usados.forEach(id => atrasadas(criadoNoMes(acharCartao(id)), m => faturaNoMes(id, m)));
   }
