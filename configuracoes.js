@@ -59,7 +59,7 @@ function caixasDeAreas(aoMudar) {
 function telaConfiguracoes() {
   return [
     criar('header', { classe: 'cabecalho' },
-      botaoIcone('voltar', 'Voltar para o Hoje', () => irPara('hoje')),
+      botaoIcone('voltar', 'Voltar', () => irPara(telaAntesDasConfiguracoes)),
       criar('div', { classe: 'cresce' }, criar('h1', { texto: 'Configurações', tabindex: '-1' }))),
     // Por assunto. Os "largos" ocupam a linha toda e os outros ficam em pares da mesma altura.
     criar('div', { classe: 'grade' },

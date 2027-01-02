@@ -32,7 +32,7 @@ function nomeDoTreino(t) { return [...new Set(t.atividades.map(a => acharModalid
 
 function telaTreino() {
   return [
-    cabecalho('Cada movimento conta', 'Treino', false),
+    cabecalho('Cada movimento conta', 'Treino'),
     criar('div', { classe: 'colunas' },
       criar('div', { classe: 'coluna' }, cartaoPainel(), cartaoCalendarioTreino()),
       criar('div', { classe: 'coluna' }, cartaoModalidades(), comClasse(cartaoCorpo(), 'ordem-foco'), comClasse(cartaoHistorico(), 'ordem-humor')))

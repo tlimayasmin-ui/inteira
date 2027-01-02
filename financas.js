@@ -34,7 +34,7 @@ function cabecalhoFinancas() {
       criar('h1', { texto: 'Finanças', tabindex: '-1' }),
       mesAberto !== mesDe(hoje()) ? criar('button', { type: 'button', classe: 'atalho', texto: 'Voltar para este mês',
         aoClicar: () => abrirMes(mesDe(hoje())) }) : null),
-    seta('mes-antes', 'voltar', 'Mês anterior', -1), seta('mes-depois', 'avancar', 'Próximo mês', 1));
+    seta('mes-antes', 'voltar', 'Mês anterior', -1), seta('mes-depois', 'avancar', 'Próximo mês', 1), botaoConfiguracoes());
 }
 
 function abrirMes(mes) {

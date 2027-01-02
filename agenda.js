@@ -6,7 +6,7 @@ const LETRAS_SEMANA = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
 
 function telaAgenda() {
   return [
-    cabecalho('Tudo o que está marcado', 'Agenda', false),
+    cabecalho('Tudo o que está marcado', 'Agenda'),
     // No iPad, a semana vem em cima, na largura toda. No celular, o mês vem primeiro.
     criar('div', { classe: 'grade' }, cartaoMes(), comClasse(cartaoSemana(), 'largo'),
       criar('div', { classe: 'coluna' }, cartaoLivres(), cartaoGoogleAgenda()))

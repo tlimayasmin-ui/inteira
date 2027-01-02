@@ -12,7 +12,7 @@ let todosExames = false;
 
 function telaSaude() {
   return [
-    cabecalho('Cuidado em ' + hoje().slice(0, 4), 'Saúde', false),
+    cabecalho('Cuidado em ' + hoje().slice(0, 4), 'Saúde'),
     criar('div', { classe: 'colunas' },
       criar('div', { classe: 'coluna' }, avisosDeRemedio(), cartaoAnoDeConsultas(), cartaoConsultas()),
       criar('div', { classe: 'coluna' }, cartaoRemedios(), cartaoExames()))

@@ -59,7 +59,7 @@ function telaCadernos() {
   entrada.addEventListener('input', procurar);
   procurar();
   return [
-    cabecalho('Seus cadernos num lugar só', 'Estudos', false),
+    cabecalho('Seus cadernos num lugar só', 'Estudos'),
     criar('form', { classe: 'adicionar busca', aoEnviar: () => entrada.blur() }, entrada), resultado,
     criar('div', { classe: 'colunas' },
       criar('div', { classe: 'coluna' }, cartaoCadernos(), cartaoTempo()),
@@ -136,7 +136,7 @@ function formularioCaderno(c) {
 
 function cabecalhoComVolta(acima, titulo, voltar, ...lado) {
   return criar('header', { classe: 'cabecalho' }, botaoIcone('voltar', 'Voltar', voltar),
-    criar('div', { classe: 'cresce' }, acima ? criar('div', { classe: 'acima', texto: acima }) : null, criar('h1', { texto: titulo, tabindex: '-1' })), lado);
+    criar('div', { classe: 'cresce' }, acima ? criar('div', { classe: 'acima', texto: acima }) : null, criar('h1', { texto: titulo, tabindex: '-1' })), lado, botaoConfiguracoes());
 }
 
 function telaCaderno(c) {

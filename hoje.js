@@ -18,7 +18,7 @@ function saudacao() {
 function telaHoje() {
   const data = hoje();
   return [
-    cabecalho(dataPorExtenso(data), saudacao(), true),
+    cabecalho(dataPorExtenso(data), saudacao()),
     avisoDeMedida(data), lerConta() ? situacaoSincronizar() : null,
     criar('div', { classe: 'colunas' },
       criar('div', { classe: 'coluna' }, cartaoManha(data), comClasse(cartaoFoco(data), 'ordem-foco')),

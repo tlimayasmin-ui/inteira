@@ -109,12 +109,19 @@ function etiqueta(texto, cor) {
   return criar('b', { classe: 'etiqueta cor-' + cor, texto });
 }
 
-function cabecalho(acima, titulo, comConfiguracoes) {
+let telaAntesDasConfiguracoes = 'hoje';
+
+// Fica no topo de todas as telas.
+function botaoConfiguracoes() {
+  return botaoIcone('configuracoes', 'Configurações', () => irPara('configuracoes'));
+}
+
+function cabecalho(acima, titulo) {
   return criar('header', { classe: 'cabecalho' },
     criar('div', { classe: 'cresce' },
       acima ? criar('div', { classe: 'acima', texto: acima }) : null,
       criar('h1', { texto: titulo, tabindex: '-1' })),
-    comConfiguracoes ? botaoIcone('configuracoes', 'Configurações', () => irPara('configuracoes')) : null);
+    botaoConfiguracoes());
 }
 
 /* ---------- Janelas e avisos ---------- */
@@ -173,6 +180,8 @@ function telaAtual() {
 }
 
 function irPara(tela, idCartao) {
+  // Guarda de onde a pessoa saiu, para o "voltar" das Configurações levar de volta.
+  if (tela === 'configuracoes' && telaAtual() !== tela) telaAntesDasConfiguracoes = location.hash.slice(1) || 'hoje';
   history.pushState(null, '', '#' + tela);
   abrirTela();
   const alvo = idCartao && document.getElementById(idCartao);
@@ -193,7 +202,7 @@ function mostrarPartes(partes) {
 
 /* ---------- Versão nova ---------- */
 // A cada publicação, aumentar este número aqui e em servico.js.
-const VERSAO_APP = 12;
+const VERSAO_APP = 13;
 let temVersaoNova = false;
 
 function faixaDeVersaoNova() {

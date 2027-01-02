@@ -445,6 +445,12 @@ details[open] > summary::after { content: "-"; }
 #menu svg { width: 22px; height: 22px; }
 #menu [aria-current] { background: var(--clara); color: var(--forte); }
 
+/* Em telas bem estreitas, os botões do topo ficam mais juntos */
+@media (max-width: 400px) {
+  .cabecalho { gap: 6px; }
+  .cabecalho h1 { font-size: 28px; }
+}
+
 /* No celular, uma coluna so: a agenda vem antes do foco e o humor fecha a tela */
 @media (max-width: 739px) {
   .coluna { display: contents; }
