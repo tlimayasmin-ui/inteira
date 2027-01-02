@@ -9,7 +9,7 @@ function telaFinancas() {
   return [
     cabecalhoFinancas(),
     criar('div', { classe: 'colunas' },
-      criar('div', { classe: 'coluna' }, cartaoFrase(), cartaoResumo(), cartaoComprometido(), cartaoCaixinhas()),
+      criar('div', { classe: 'coluna' }, cartaoFrase(), cartaoSaldo(), cartaoResumo(), cartaoComprometido(), cartaoCaixinhas()),
       criar('div', { classe: 'coluna' }, cartaoAPagar(), cartaoCompartilhadas(), cartaoParaOndeFoi(), cartaoMovimentacoes()))
   ];
 }
@@ -209,8 +209,13 @@ function linhaAPagar(item) {
 function marcarPaga(item, caixa) {
   if (item.tipo === 'fatura') {
     const marcar = valor => { salvarMarca('fatura', item.mes + '-01', item.idCartao, valor); desenhar(); };
-    marcar(caixa.checked);
-    if (caixa.checked) mostrarAviso(item.nome + ' paga', 'Desfazer', () => marcar(false));
+    if (caixa.checked) {
+      caixa.checked = false; // só marca depois de confirmar o valor e o dia
+      formularioPagamentoDeFatura(item);
+    } else {
+      marcar(false);
+      mostrarAviso('Pagamento desmarcado', 'Desfazer', () => marcar(true));
+    }
   } else if (caixa.checked) {
     caixa.checked = false; // só marca depois de confirmar o valor
     formularioPagamento(item);

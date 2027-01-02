@@ -2,11 +2,11 @@
 // Só guarda os arquivos do app e as letras (fontes). Nunca guarda dados da pessoa.
 
 // A cada publicação, aumentar este número aqui e em VERSAO_APP (app.js).
-const GUARDADOS = 'inteira-arquivos-6';
+const GUARDADOS = 'inteira-arquivos-7';
 const ARQUIVOS = [
   './', 'index.html', 'style.css', 'manifest.json',
   'dados.js', 'banco.js', 'google.js', 'financas-calculos.js', 'financas.js', 'caixinhas.js', 'compartilhadas.js', 'hoje.js', 'agenda.js', 'saude.js', 'estudos.js',
-  'treino.js', 'planilha.js', 'corpo.js', 'importar.js', 'configuracoes.js', 'app.js',
+  'treino.js', 'planilha.js', 'corpo.js', 'importar.js', 'saldo.js', 'configuracoes.js', 'app.js',
   'icones/icone.svg', 'icones/icone-180.png', 'icones/icone-192.png', 'icones/icone-512.png'
 ];
 

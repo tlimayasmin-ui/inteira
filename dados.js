@@ -3,7 +3,7 @@
 
 const CHAVE_DADOS = 'inteira-dados';
 const CHAVE_ULTIMO_BACKUP = 'inteira-ultimo-backup';
-const VERSAO_DADOS = 5; // 2: Finanças. 3: caixinhas e contas compartilhadas. 4: saúde, estudos e treino. 5: importação de fatura e extrato
+const VERSAO_DADOS = 6; // 2: Finanças. 3: caixinhas e contas compartilhadas. 4: saúde, estudos e treino. 5: importação de fatura e extrato. 6: saldo da conta
 
 // Áreas do menu. "Hoje" aparece sempre e por isso não está nesta lista.
 const AREAS_MENU = ['agenda', 'financas', 'treino', 'saude', 'estudos'];
@@ -128,7 +128,8 @@ const FORMATOS = {
   },
   focos: { semana: ehData, posicao: Number.isInteger, texto: ehTexto, feito: ehSimNao },
   // Marcas de um dia: item da manhã feito, humor, compromisso pulado...
-  marcas: { tipo: ehTexto, data: ehData, valor: v => ehSimNao(v) || Number.isInteger(v) || v === null },
+  marcas: { tipo: ehTexto, data: ehData, valor: v => ehSimNao(v) || Number.isInteger(v) || v === null,
+    centavos: v => v === undefined || ehCentavos(v), pagoEm: v => v === undefined || ehData(v) }, // só na fatura paga
 
   // Finanças. Os valores ficam em centavos.
   categorias: { nome: ehTexto, ordem: Number.isFinite, grupo: ehTextoOuNada, tipo: v => v === undefined || v === 'gasto' || v === 'entrada' },
@@ -159,6 +160,7 @@ const FORMATOS = {
     prazo: ehMesOuVazio
   },
   guardados: { caixinha: ehTexto, tipo: v => v === 'guardar' || v === 'resgatar', centavos: ehCentavos, data: ehData },
+  saques: { centavos: ehCentavos, data: ehData },
   pessoas: { nome: ehTexto },
   acertos: {
     pessoa: ehTexto,
@@ -219,6 +221,8 @@ function configuracaoValida(id, valor) {
   if (id === 'areas') return Array.isArray(valor) && valor.every(a => AREAS_MENU.includes(a));
   if (id === 'diaMedida') return valor === null || ehDiaSemana(valor);
   if (id === 'boasVindas' || id === 'agendaGoogle') return ehSimNao(valor);
+  if (id === 'saldoConta') return Boolean(valor) && Number.isInteger(valor.centavos) && Math.abs(valor.centavos) <= 99999999999 &&
+    ehData(valor.data) && (valor.em === '' || (ehTexto(valor.em) && !Number.isNaN(Date.parse(valor.em))));
   if (id === 'metaTreino') return ehInteiro(valor, 0, 7);
   if (id === 'parteCorpo') return ehTexto(valor);
   if (id === 'fonteCaderno') return ['annie', 'caveat', 'simples'].includes(valor);
@@ -367,8 +371,8 @@ function lerMarca(tipo, data, item) {
   return buscar('marcas', idDaMarca(tipo, data, item));
 }
 
-function salvarMarca(tipo, data, item, valor) {
-  salvarRegistro('marcas', { id: idDaMarca(tipo, data, item), tipo, data, valor });
+function salvarMarca(tipo, data, item, valor, extras) {
+  salvarRegistro('marcas', { id: idDaMarca(tipo, data, item), tipo, data, valor, ...extras });
 }
 
 function estaMarcado(tipo, data, item) {

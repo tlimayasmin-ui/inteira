@@ -166,9 +166,9 @@ function motivoParaNaoEntrar(l, fatura) {
   if (l.data > hoje()) return 'Ainda não aconteceu';
   const n = soPalavras(l.descricao);
   if (/\brend(imentos?)?\b/.test(n)) return '';
-  if (l.sentido === 'saida' && (/\b(pagamento|pgto|pagto|pag)\b.*\b(fatura|cartao de credito|cartao credito)\b/.test(n) || /^fatura\b/.test(n))) return 'Pagamento de fatura: as compras já contam uma por uma';
+  if (l.sentido === 'saida' && ehPagamentoDeFatura(l.descricao)) return 'Pagamento de fatura: marque a fatura como paga em A pagar';
   if (/\b(aplicacao|resgate|poupanca|cdb|rdb)\b/.test(n)) return 'Dinheiro guardado ou resgatado: anote na caixinha';
-  if (/\bsaque\b/.test(n)) return 'Saque: lance o que pagar em dinheiro';
+
   if (/\b(entre contas|mesma titularidade|entre suas contas)\b/.test(n)) return 'Transferência entre as suas contas';
   return '';
 }
@@ -288,7 +288,8 @@ function compararComApp(lidas, idCartao, mes) {
     } else if (m) l.excluida = true;
   });
 
-  // 2. O que não é gasto nem entrada
+  // 2. Saques, faturas pagas e o que não é gasto nem entrada
+  if (!idCartao) compararSaquesEFaturas(linhas, definir);
   linhas.filter(l => !l.situacao).forEach(l => {
     const motivo = motivoParaNaoEntrar(l, Boolean(idCartao));
     if (motivo) definir(l, 'fora', 'ignorar', motivo);
@@ -362,7 +363,7 @@ function lancamentoDaLinha(l, idCartao, mes) {
     parcelas: vezes, primeiroMes: idCartao ? somarMeses(mes, vezes > 1 ? 1 - l.n : 0) : '',
     categoria: l.conta && l.acao === 'conta' ? l.conta.conta.categoria : l.categoria,
     pessoa: '', pagou: 'eu', minhaParte: 0, linhas: [l.chave],
-    estorno: Boolean(idCartao) && l.sentido === 'entrada', desde: vezes > 1 && l.n > 1 ? mes : ''
+    estorno: Boolean(idCartao) && l.sentido === 'entrada', doExtrato: !idCartao, desde: vezes > 1 && l.n > 1 ? mes : ''
   };
 }
 
@@ -370,13 +371,15 @@ function lancamentoDaLinha(l, idCartao, mes) {
 function mudancasDaImportacao(linhas, idCartao, mes) {
   const novos = [];
   const conferidos = [];
+  const outros = []; // saques e faturas pagas
   const reservados = new Set();
   linhas.forEach(l => {
     if (l.acao === 'igual') {
       if (l.par.conferido || l.par.soVer) return;
       const { m, ajuste } = l.par;
       conferidos.push({ id: m.id, linhas: [...new Set([...(m.linhas || []), l.chave])], ...ajuste });
-    } else if (l.acao !== 'ignorar') {
+    } else if (l.acao === 'saque' || l.acao === 'fatura') outros.push(registroForaDosMovimentos(l));
+    else if (l.acao !== 'ignorar') {
       // O id vem da linha: importar o mesmo arquivo em dois aparelhos não repete nada.
       const base = l.acao === 'conta' ? idDoPagamento(l.conta.conta, l.conta.mes) : 'importado:' + l.chave;
       let id = base;
@@ -385,23 +388,34 @@ function mudancasDaImportacao(linhas, idCartao, mes) {
       novos.push({ id, ...lancamentoDaLinha(l, idCartao, mes) });
     }
   });
-  return { novos, conferidos };
+  return { novos, conferidos, outros };
 }
 
 function salvarImportacao(linhas, idCartao, mes) {
-  const { novos, conferidos } = mudancasDaImportacao(linhas, idCartao, mes);
+  const { novos, conferidos, outros } = mudancasDaImportacao(linhas, idCartao, mes);
   const antes = [...novos, ...conferidos].map(r => {
     const m = buscar('movimentos', r.id);
     return m ? { ...JSON.parse(JSON.stringify(m)), linhas: m.linhas || [] } : { id: r.id, linhas: [], excluido: true };
   });
   if (!salvarVarios('movimentos', [...novos, ...conferidos])) return false;
+  const desfazerMovimentos = () => salvarVarios('movimentos', antes);
+  const das = colecao => outros.filter(o => o.colecao === colecao).map(o => o.r);
+  if (outros.length && !(salvarVarios('saques', das('saques')) && salvarVarios('marcas', das('marcas')))) {
+    desfazerMovimentos();
+    salvarVarios('saques', das('saques').map(r => ({ ...r, excluido: true })));
+    return false;
+  }
   // Aprende com as categorias que a pessoa trocou.
   linhas.filter(l => l.trocou && l.categoria && ['gasto', 'entrada', 'unico'].includes(l.acao))
     .forEach(l => lembrarCategoria(trechoEstavel(l.descricao), l.categoria, l.acao === 'entrada' ? 'entrada' : 'gasto'));
   desenhar();
-  const partes = [novos.length ? contar(novos.length, 'lançado', 'lançados') : '', conferidos.length ? contar(conferidos.length, 'conferido', 'conferidos') : ''];
+  const quantos = novos.length + outros.length;
+  const partes = [quantos ? contar(quantos, 'lançado', 'lançados') : '', conferidos.length ? contar(conferidos.length, 'conferido', 'conferidos') : ''];
   mostrarAviso(partes.filter(Boolean).join(' e '), 'Desfazer', () => {
-    salvarVarios('movimentos', antes);
+    desfazerMovimentos();
+    // O saque desfeito some de vez desta lista, para poder ser importado de novo.
+    salvarVarios('saques', das('saques').map(r => ({ ...r, excluido: true, desfeito: true })));
+    salvarVarios('marcas', das('marcas').map(r => ({ ...r, valor: false })));
     desenhar();
   });
   return true;
@@ -536,9 +550,10 @@ function preencherConferencia(corpo, lido, idCartao, mes, fechar) {
   const resumo = criar('p', { 'aria-live': 'polite' });
   const salvar = botao('', 'principal', () => { if (salvarImportacao(linhas, idCartao, mes)) fechar(); });
   const atualizar = () => {
-    const { novos, conferidos } = mudancasDaImportacao(linhas, idCartao, mes);
-    salvar.hidden = !novos.length && !conferidos.length;
-    salvar.textContent = novos.length ? 'Lançar ' + novos.length : 'Salvar a conferência';
+    const { novos, conferidos, outros } = mudancasDaImportacao(linhas, idCartao, mes);
+    const quantos = novos.length + outros.length;
+    salvar.hidden = !quantos && !conferidos.length;
+    salvar.textContent = quantos ? 'Lançar ' + quantos : 'Salvar a conferência';
     resumo.textContent = salvar.hidden ? 'Nada para lançar.' : 'Nada é salvo antes de você tocar no botão.';
   };
   // Trocar a categoria de uma linha vale para as outras iguais que ainda não foram mexidas.
@@ -581,6 +596,8 @@ function linhaDaConferencia(l, idCartao, atualizar, aoTrocar, seletores) {
   const acoes = {};
   if (l.par) acoes.igual = 'Já está: ' + l.par.m.descricao + ', ' + dataCurta(l.par.m.data);
   if (l.conta) acoes.conta = 'Lançar e pagar a conta: ' + l.conta.nome;
+  if (l.saque) acoes.saque = 'Anotar como saque';
+  if (l.fatura) acoes.fatura = 'Marcar como paga: ' + l.fatura.nome;
   if (idCartao) acoes.gasto = estorno ? 'Lançar como estorno' : l.t ? 'Lançar em ' + l.t + ' parcelas' : 'Lançar';
   else { acoes.gasto = 'Lançar como gasto'; acoes.entrada = 'Lançar como entrada'; }
   if (l.t) acoes.unico = 'Lançar só este valor';
