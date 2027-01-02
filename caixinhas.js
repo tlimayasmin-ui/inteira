@@ -50,11 +50,11 @@ function progressoDaCaixinha(c) {
 function cartaoCaixinhas() {
   const todas = listar('caixinhas').sort((a, b) => a.criadoEm.localeCompare(b.criadoEm));
   return cartao('Caixinhas', botaoMais('Nova caixinha', () => formularioCaixinha(null)),
-    todas.length ? todas.map(c => {
+    todas.length ? criar('div', { classe: 'em-duas' }, todas.map(c => {
       const { porcento, barra } = progressoDaCaixinha(c);
       return criar('button', { type: 'button', classe: 'caixinha', aoClicar: () => verCaixinha(c) },
         linhaValor(c.nome, porcento + '%', 'forte'), barra, criar('span', { classe: 'detalhe', texto: situacaoDaCaixinha(c) }));
-    }) : vazio('Nada por aqui ainda. Que tal uma caixinha para algo que você quer?'),
+    })) : vazio('Nada por aqui ainda. Que tal uma caixinha para algo que você quer?'),
     todas.length ? criar('div', { classe: 'lado-a-lado botoes-juntos' },
       botao('Guardar', 'principal', () => formularioGuardado('guardar', todas[0])),
       botao('Resgatar', 'suave', () => formularioGuardado('resgatar', todas.find(c => saldoDaCaixinha(c) > 0) || todas[0]))) : null);

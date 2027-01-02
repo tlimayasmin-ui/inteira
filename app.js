@@ -193,7 +193,7 @@ function mostrarPartes(partes) {
 
 /* ---------- Versão nova ---------- */
 // A cada publicação, aumentar este número aqui e em servico.js.
-const VERSAO_APP = 7;
+const VERSAO_APP = 8;
 let temVersaoNova = false;
 
 function faixaDeVersaoNova() {

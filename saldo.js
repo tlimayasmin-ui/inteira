@@ -70,8 +70,9 @@ function cartaoSaldo() {
       Object.entries(s.grupos).map(([grupo, v]) => linhaValor(grupo, comSinal(v))),
       saques.length ? [criar('h3', { texto: 'Últimos saques' }), saques.map(x =>
         itemDeConfig('Saque de ' + emReais(x.centavos), dataCurta(x.data), () => formularioSaque(x)))] : null),
-    botao('Conferir com o banco', 'suave', () => conferirSaldo()),
-    botao('Anotar saque', 'link', () => formularioSaque(null)));
+    criar('div', { classe: 'acoes-saldo' },
+      botao('Conferir com o banco', 'suave', () => conferirSaldo()),
+      botao('Anotar saque', 'link', () => formularioSaque(null))));
 }
 
 // O teclado de números do celular não tem o sinal de menos.

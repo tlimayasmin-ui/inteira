@@ -6,11 +6,15 @@ let fraseEscrita = '';
 let mostrarTodos = false;
 
 function telaFinancas() {
+  // Com 3 caixinhas ou mais, o par ficaria desigual: cada bloco ganha a sua linha.
+  const parOuLinha = el => listar('caixinhas').length > 2 ? comClasse(el, 'largo') : el;
   return [
     cabecalhoFinancas(),
-    criar('div', { classe: 'colunas' },
-      criar('div', { classe: 'coluna' }, cartaoFrase(), cartaoSaldo(), cartaoResumo(), cartaoComprometido(), cartaoCaixinhas()),
-      criar('div', { classe: 'coluna' }, cartaoAPagar(), cartaoCompartilhadas(), cartaoParaOndeFoi(), cartaoMovimentacoes()))
+    // No iPad e no computador, os "largos" ocupam a linha toda e os outros ficam em pares da mesma altura.
+    criar('div', { classe: 'grade' },
+      comClasse(cartaoFrase(), 'largo'), cartaoSaldo(), cartaoResumo(), comClasse(cartaoAPagar(), 'largo'),
+      parOuLinha(cartaoComprometido()), parOuLinha(cartaoCaixinhas()), comClasse(cartaoCompartilhadas(), 'largo'),
+      comClasse(cartaoParaOndeFoi(), 'largo'), comClasse(cartaoMovimentacoes(), 'largo'))
   ];
 }
 
@@ -58,9 +62,10 @@ function cartaoFrase() {
   return criar('section', { classe: 'cartao cartao-frase' },
     criar('form', { aoEnviar: () => entrada.blur() }, campo('Lançar falando ou escrevendo', entrada)),
     conferencia,
-    botao('Preencher um formulário', 'link', () => formularioMovimento(null)),
-    botao('Importar fatura ou extrato', 'link', () => escolherArquivoDoBanco()),
-    botao('Uma compra grande cabe?', 'link', () => simularCompra()));
+    criar('div', { classe: 'acoes-frase' },
+      botao('Preencher um formulário', 'link', () => formularioMovimento(null)),
+      botao('Importar fatura ou extrato', 'link', () => escolherArquivoDoBanco()),
+      botao('Uma compra grande cabe?', 'link', () => simularCompra())));
 }
 
 // Mostra o que o app entendeu. Só salva depois do toque da pessoa.
@@ -188,10 +193,10 @@ function cartaoAPagar() {
   const abertas = itens.filter(i => !i.paga);
   return cartao('A pagar', botaoMais('Nova conta', () => formularioConta(null)),
     abertas.length ? linhaValor('Falta pagar', emReais(somar(abertas)), 'forte') : null,
-    abertas.map(linhaAPagar),
+    criar('div', { classe: 'em-duas' }, abertas.map(linhaAPagar)),
     !itens.length ? vazio('Nenhuma conta neste mês. As contas fixas que você cadastrar aparecem aqui todo mês.')
       : !abertas.length ? vazio('Tudo pago neste mês.') : null,
-    itens.filter(i => i.paga).map(linhaAPagar));
+    criar('div', { classe: 'em-duas' }, itens.filter(i => i.paga).map(linhaAPagar)));
 }
 
 function linhaAPagar(item) {
@@ -313,7 +318,7 @@ function cartaoParaOndeFoi() {
     return anteriores.length === 1 ? 'Mês anterior: ' + emReais(media) : 'Média dos ' + anteriores.length + ' meses anteriores: ' + emReais(media);
   };
   return cartao('Para onde foi', null,
-    totais.length ? totais.map(([id, centavos]) => {
+    totais.length ? criar('div', { classe: 'lista-gastos' }, totais.map(([id, centavos]) => {
       const barra = criar('div', { classe: 'barra-gasto', 'aria-hidden': 'true' });
       barra.style.width = Math.max(2, Math.round(centavos / maior * 100)) + '%';
       const detalhe = comparar(id);
@@ -322,7 +327,7 @@ function cartaoParaOndeFoi() {
       return criar('div', { classe: 'gasto' }, linhaValor(id, emReais(centavos), 'forte'), barra,
         mostrar ? dentro.map(x => linhaValor(nomeDaCategoria(x[0]), emReais(x[1]), 'detalhe')) : null,
         detalhe ? criar('div', { classe: 'detalhe', texto: detalhe }) : null);
-    }) : vazio('Nenhum gasto neste mês.'),
+    })) : vazio('Nenhum gasto neste mês.'),
     anteriores.length ? [criar('h3', { texto: 'Total por mês, em reais' }),
       graficoDeMeses(meses, [...gastosAnteriores.map(somaDoMes), totais.reduce((t, x) => t + x[1], 0)], mesAberto)] : null);
 }
