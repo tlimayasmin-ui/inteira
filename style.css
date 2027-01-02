@@ -145,6 +145,7 @@ input[type=checkbox] { width: 22px; height: 22px; margin: 0; flex: none; accent-
 .linha-editavel { display: flex; align-items: center; }
 .detalhe-abaixo { display: block; }
 .grupo-previsto { margin-bottom: 14px; }
+.grupo-previsto .botao { margin-top: 10px; }
 .linha-editavel .linha { flex: 1; min-width: 0; }
 .linha-editavel .botao-icone { margin-right: -10px; }
 .linha-editavel .botao-icone svg { width: 20px; height: 20px; }

@@ -214,20 +214,19 @@ function formularioCartao(c) {
 
 function cartaoAPagar() {
   const itens = contasDoMes(mesAberto);
-  const grupo = (titulo, falta, pronto, doGrupo) => {
-    if (!doGrupo.length) return null;
+  const coluna = (titulo, falta, pronto, nada, doGrupo, novo) => {
     const abertas = doGrupo.filter(i => !i.paga);
     return criar('div', { classe: 'grupo-previsto' }, criar('h3', { texto: titulo }),
-      abertas.length ? linhaValor(falta, emReais(somar(abertas)), 'forte') : criar('p', { classe: 'detalhe', texto: pronto }),
-      criar('div', { classe: 'em-duas' }, [...abertas, ...doGrupo.filter(i => i.paga)].map(linhaAPagar)));
+      abertas.length ? linhaValor(falta, emReais(somar(abertas)), 'forte') : criar('p', { classe: 'detalhe', texto: doGrupo.length ? pronto : nada }),
+      criar('div', {}, [...abertas, ...doGrupo.filter(i => i.paga)].map(linhaAPagar)), novo);
   };
+  // No iPad, a receber fica à esquerda e a pagar à direita. No celular, um embaixo do outro.
   return cartao('Despesas e receitas previstas', null,
-    grupo('A receber', 'Falta receber', 'Tudo recebido neste mês.', itens.filter(i => i.entrada)),
-    grupo('A pagar', 'Falta pagar', 'Tudo pago neste mês.', itens.filter(i => !i.entrada)),
-    !itens.length ? vazio('Nada previsto neste mês. Inclua o que você já sabe que vai pagar ou receber.') : null,
-    criar('div', { classe: 'acoes-saldo' },
-      botao('Nova despesa prevista', 'suave', () => formularioConta(null, 'gasto')),
-      botao('Nova receita prevista', 'suave', () => formularioConta(null, 'entrada'))));
+    criar('div', { classe: 'em-duas' },
+      coluna('A receber', 'Falta receber', 'Tudo recebido neste mês.', 'Nada a receber neste mês.', itens.filter(i => i.entrada),
+        botao('Nova receita prevista', 'suave', () => formularioConta(null, 'entrada'))),
+      coluna('A pagar', 'Falta pagar', 'Tudo pago neste mês.', 'Nada a pagar neste mês.', itens.filter(i => !i.entrada),
+        botao('Nova despesa prevista', 'suave', () => formularioConta(null, 'gasto')))));
 }
 
 function linhaAPagar(item) {
