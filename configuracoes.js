@@ -68,7 +68,8 @@ function telaConfiguracoes() {
       configCompromissos('trabalho'), configCompromissos('compromisso'),
       grupoDeConfig('financas', configFinancas), grupoDeConfig('treino', configTreino),
       grupoDeConfig('saude', configSaude), grupoDeConfig('estudos', configEstudos),
-      tituloDeGrupo('Apagar'), comClasse(configApagar(), 'largo'))
+      tituloDeGrupo('Apagar'), comClasse(configApagar(), 'largo'),
+      criar('p', { classe: 'detalhe centro largo', texto: 'Versão ' + VERSAO_APP }))
   ];
 }
 

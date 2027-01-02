@@ -182,7 +182,12 @@ function formularioLembrete(l) {
   const data = criar('input', { type: 'date', value: l ? l.data : '' });
   abrirFormulario({
     titulo: l ? 'Editar lembrete' : 'Novo lembrete',
-    campos: [campo('O que você quer lembrar?', texto), campo('Para quando? (opcional)', data)],
+    campos: [campo('O que você quer lembrar?', texto), campo('Para quando? (opcional)', data),
+      // Lembrete não tem horário nem repetição: leva o que já foi escrito para um compromisso.
+      l ? null : botao('Tem horário ou se repete? Criar compromisso', 'suave', () => {
+        document.querySelector('dialog[open]').close();
+        formularioCompromisso(null, 'compromisso', data.value, texto.value.trim().slice(0, 120));
+      })],
     salvar: () => {
       if (!texto.value.trim()) return 'Escreva o lembrete.';
       salvarRegistro('lembretes', {
@@ -247,22 +252,24 @@ function cartaoHumor(data) {
 
 /* ---------- Formulário de compromisso e de bloco de trabalho ---------- */
 
-// "Todos os dias" e "Segunda a sexta" são guardados como repetição semanal, com os dias já escolhidos.
+// "Todos os dias", "Dias da semana" e "Personalizada" são guardados como repetição semanal, com os dias escolhidos.
 const DIAS_PRONTOS = { diario: [1, 2, 3, 4, 5, 6, 0], uteis: [1, 2, 3, 4, 5] };
 const OPCOES_REPETIR = { nao: REPETICOES.nao, diario: 'Todos os dias', uteis: 'Dias da semana (segunda a sexta)',
-  semanal: 'Toda semana, nos dias que eu escolher', quinzenal: REPETICOES.quinzenal, mensal: REPETICOES.mensal, bimestral: REPETICOES.bimestral };
+  semanal: 'Toda semana, no mesmo dia', quinzenal: REPETICOES.quinzenal, mensal: REPETICOES.mensal, bimestral: REPETICOES.bimestral,
+  personalizada: 'Personalizada: escolher os dias' };
 
 function repeticaoNaTela(c) {
-  const pronto = c.repete === 'semanal' && Object.keys(DIAS_PRONTOS).find(k =>
+  if (c.repete !== 'semanal') return c.repete;
+  const pronto = Object.keys(DIAS_PRONTOS).find(k =>
     DIAS_PRONTOS[k].length === c.diasSemana.length && DIAS_PRONTOS[k].every(d => c.diasSemana.includes(d)));
-  return pronto || c.repete;
+  return pronto || (c.diasSemana.join() === String(diaDaSemana(c.data)) ? 'semanal' : 'personalizada');
 }
 
-function formularioCompromisso(c, tipo, dia) {
+function formularioCompromisso(c, tipo, dia, texto) {
   const trabalho = tipo === 'trabalho';
-  const titulo = criar('input', { type: 'text', maxlength: 120, value: c ? c.titulo : '', autocomplete: 'off' });
+  const titulo = criar('input', { type: 'text', maxlength: 120, value: c ? c.titulo : texto || '', autocomplete: 'off' });
   const area = lista(AREAS_COMPROMISSO, c ? c.area : 'pessoal');
-  const repete = lista(OPCOES_REPETIR, trabalho ? 'semanal' : c ? repeticaoNaTela(c) : 'nao');
+  const repete = lista(OPCOES_REPETIR, trabalho ? 'personalizada' : c ? repeticaoNaTela(c) : 'nao');
   const data = criar('input', { type: 'date', value: c ? c.data : dia || hoje() });
   const inicio = criar('input', { type: 'time', value: c ? c.inicio : '' });
   const fim = criar('input', { type: 'time', value: c ? c.fim : '' });
@@ -277,14 +284,20 @@ function formularioCompromisso(c, tipo, dia) {
       criar('span', { texto: DIAS_SEMANA[d].slice(0, 3) })) };
   });
 
-  const campoDias = criar('fieldset', {}, criar('legend', { texto: 'Em quais dias?' }),
+  const campoDias = criar('fieldset', {}, criar('legend', { texto: 'Em quais dias? Marque um ou mais.' }),
     criar('div', { classe: 'dias' }, dias.map(x => x.item)));
   const campoData = campo('Data', data);
   const ajustar = () => {
-    campoDias.hidden = repete.value !== 'semanal';
+    campoDias.hidden = repete.value !== 'personalizada';
     campoData.firstChild.textContent = repete.value === 'nao' ? 'Data'
-      : repete.value === 'semanal' || DIAS_PRONTOS[repete.value] ? 'A partir de' : 'Primeira data';
+      : repete.value === 'personalizada' || DIAS_PRONTOS[repete.value] ? 'A partir de' : 'Primeira data';
   };
+  // No compromisso novo, o dia já marcado acompanha a data, até a pessoa mexer nos dias.
+  let mexeuNosDias = Boolean(c) || trabalho;
+  campoDias.addEventListener('change', () => { mexeuNosDias = true; });
+  data.addEventListener('change', () => {
+    if (!mexeuNosDias && data.value) dias.forEach(x => { x.caixa.checked = x.d === diaDaSemana(data.value); });
+  });
   repete.addEventListener('change', ajustar);
   ajustar();
 
@@ -292,23 +305,24 @@ function formularioCompromisso(c, tipo, dia) {
     titulo: (c ? 'Editar ' : 'Novo ') + (trabalho ? 'bloco de trabalho' : 'compromisso'),
     campos: [
       trabalho ? null : campo('O que é?', titulo),
-      trabalho ? null : campo('Área', area),
-      trabalho ? null : campo('Repete?', repete),
-      campoDias,
       trabalho ? null : campoData,
       criar('div', { classe: 'lado-a-lado' },
-        campo(trabalho ? 'Começa' : 'Começa (opcional)', inicio),
-        campo(trabalho ? 'Termina' : 'Termina (opcional)', fim)),
+        campo('Horário de início', inicio), campo('Horário de término', fim)),
+      trabalho ? null : criar('p', { classe: 'detalhe', texto: 'Sem horário, aparece como dia todo.' }),
+      trabalho ? null : campo('Repete?', repete),
+      campoDias,
+      trabalho ? null : campo('Área', area),
       trabalho ? criar('p', { classe: 'detalhe',
         texto: 'Se você para no meio do dia, crie um bloco para antes e outro para depois.' }) : null,
       trabalho ? null : campo('Preciso preparar algo? (opcional)', preparo),
       trabalho ? null : campo('Quando lembrar do preparo', preparoDias)
     ],
     salvar: () => {
-      const escolhidos = DIAS_PRONTOS[repete.value] || dias.filter(x => x.caixa.checked).map(x => x.d);
-      const comoRepete = DIAS_PRONTOS[repete.value] ? 'semanal' : repete.value;
+      const escolhidos = DIAS_PRONTOS[repete.value] || (repete.value === 'semanal' && data.value ? [diaDaSemana(data.value)]
+        : dias.filter(x => x.caixa.checked).map(x => x.d));
+      const comoRepete = DIAS_PRONTOS[repete.value] || repete.value === 'personalizada' ? 'semanal' : repete.value;
       if (!trabalho && !titulo.value.trim()) return 'Escreva o que é o compromisso.';
-      if (repete.value === 'semanal' && !escolhidos.length) return 'Escolha pelo menos um dia da semana.';
+      if (repete.value === 'personalizada' && !escolhidos.length) return 'Escolha pelo menos um dia da semana.';
       if (!ehData(data.value)) return 'Escolha a data.';
       if (trabalho && (!inicio.value || !fim.value)) return 'Preencha a hora em que começa e a que termina.';
       if (fim.value && !inicio.value) return 'Preencha a hora em que começa.';
