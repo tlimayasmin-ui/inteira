@@ -38,12 +38,18 @@ function saldoDaConta() {
   const inicial = lerConfig('saldoConta', null);
   if (!inicial) return null;
   const grupos = {};
-  let saldo = inicial.centavos;
-  movimentosDaConta().filter(i => contaDepoisDoSaldo(i, inicial)).forEach(i => {
-    saldo += i.centavos;
+  let entrou = 0;
+  let saiu = 0;
+  let antes = 0; // quantos já estão dentro do saldo informado
+  let futuros = 0;
+  movimentosDaConta().forEach(i => {
+    if (i.data > hoje()) { futuros++; return; }
+    if (!contaDepoisDoSaldo(i, inicial)) { antes++; return; }
+    if (i.centavos > 0) entrou += i.centavos;
+    else saiu += i.centavos;
     grupos[i.grupo] = (grupos[i.grupo] || 0) + i.centavos;
   });
-  return { inicial, saldo, grupos };
+  return { inicial, saldo: inicial.centavos + entrou + saiu, entrou, saiu, antes, futuros, grupos };
 }
 
 function guardarSaldo(centavos, data) {
@@ -62,17 +68,29 @@ function cartaoSaldo() {
   }
   const comSinal = v => (v > 0 ? '+ ' : '') + emReais(v);
   const saques = listar('saques').sort((a, b) => b.data.localeCompare(a.data)).slice(0, 10);
-  return cartao('Saldo da conta', botaoIcone('editar', 'Mudar o saldo inicial', () => formularioSaldo()),
+  // No iPad, a conta fica de um lado e as explicações do outro.
+  const conta = criar('div', {},
     criar('div', { classe: 'numero-grande' + (s.saldo < 0 ? ' erro' : ''), texto: emReais(s.saldo) }),
-    criar('p', { classe: 'detalhe', texto: 'Hoje, pelo que está no app. O cartão só desconta quando a fatura é paga.' }),
-    criar('details', {}, criar('summary', { texto: 'De onde vem este saldo' }),
+    criar('p', { classe: 'detalhe', texto: 'Hoje, pelo que está no app.' }),
+    criar('div', { classe: 'conta-do-saldo' },
       linhaValor('Saldo informado em ' + dataCurta(s.inicial.data), emReais(s.inicial.centavos)),
+      linhaValor('Entrou depois', comSinal(s.entrou)),
+      linhaValor('Saiu depois', emReais(s.saiu))));
+  const resto = criar('div', {},
+    s.antes ? criar('p', { classe: 'detalhe', texto: (s.antes === 1 ? '1 lançamento de antes do saldo não soma: já está dentro dele.'
+      : s.antes + ' lançamentos de antes do saldo não somam: já estão dentro dele.') + ' Se não for o caso, mude o dia do saldo no lápis.' }) : null,
+    s.futuros ? criar('p', { classe: 'detalhe', texto: s.futuros === 1 ? '1 lançamento com data futura entra quando chegar o dia.'
+      : s.futuros + ' lançamentos com data futura entram quando chegar o dia.' }) : null,
+    criar('details', {}, criar('summary', { texto: 'Ver por tipo' }),
+      criar('p', { classe: 'detalhe', texto: 'Compra no cartão só desconta quando a fatura é paga. Gasto em dinheiro não desconta: quem desconta é o saque.' }),
       Object.entries(s.grupos).map(([grupo, v]) => linhaValor(grupo, comSinal(v))),
       saques.length ? [criar('h3', { texto: 'Últimos saques' }), saques.map(x =>
         itemDeConfig('Saque de ' + emReais(x.centavos), dataCurta(x.data), () => formularioSaque(x)))] : null),
     criar('div', { classe: 'acoes-saldo' },
       botao('Conferir com o banco', 'suave', () => conferirSaldo()),
       botao('Anotar saque', 'link', () => formularioSaque(null))));
+  return comClasse(cartao('Saldo da conta', botaoIcone('editar', 'Mudar o saldo inicial', () => formularioSaldo()),
+    criar('div', { classe: 'em-duas' }, conta, resto)), 'largo');
 }
 
 // O teclado de números do celular não tem o sinal de menos.

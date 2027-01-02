@@ -483,6 +483,8 @@ details[open] > summary::after { content: "-"; }
 /* Finanças: blocos alinhados */
 .grade { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .acoes-frase { display: grid; margin-top: 6px; }
+.conta-do-saldo { display: grid; gap: 6px; margin: 12px 0; padding: 12px 0; border-top: 1px solid #E9E6EF; border-bottom: 1px solid #E9E6EF; }
+.conta-do-saldo ~ .detalhe { margin-bottom: 8px; }
 .acoes-saldo { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 10px; }
 .acoes-saldo .botao { flex: 1 1 auto; width: auto; padding: 10px 12px; }
 @media (min-width: 740px) {

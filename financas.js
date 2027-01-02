@@ -12,7 +12,7 @@ function telaFinancas() {
     cabecalhoFinancas(),
     // No iPad e no computador, os "largos" ocupam a linha toda e os outros ficam em pares da mesma altura.
     criar('div', { classe: 'grade' },
-      comClasse(cartaoFrase(), 'largo'), cartaoSaldo(), cartaoResumo(), comClasse(cartaoAPagar(), 'largo'),
+      comClasse(cartaoFrase(), 'largo'), cartaoSaldo(), lerConfig('saldoConta', null) ? comClasse(cartaoResumo(), 'largo') : cartaoResumo(), comClasse(cartaoAPagar(), 'largo'),
       parOuLinha(cartaoComprometido()), parOuLinha(cartaoCaixinhas()), comClasse(cartaoCompartilhadas(), 'largo'),
       comClasse(cartaoParaOndeFoi(), 'largo'), comClasse(cartaoMovimentacoes(), 'largo'))
   ];
