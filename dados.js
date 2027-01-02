@@ -3,7 +3,7 @@
 
 const CHAVE_DADOS = 'inteira-dados';
 const CHAVE_ULTIMO_BACKUP = 'inteira-ultimo-backup';
-const VERSAO_DADOS = 6; // 2: Finanças. 3: caixinhas e contas compartilhadas. 4: saúde, estudos e treino. 5: importação de fatura e extrato. 6: saldo da conta
+const VERSAO_DADOS = 7; // 2: Finanças. 3: caixinhas e contas compartilhadas. 4: saúde, estudos e treino. 5: importação de fatura e extrato. 6: saldo da conta. 7: repetição mensal
 
 // Áreas do menu. "Hoje" aparece sempre e por isso não está nesta lista.
 const AREAS_MENU = ['agenda', 'financas', 'treino', 'saude', 'estudos'];
@@ -23,6 +23,7 @@ const REPETICOES = {
   nao: 'Não se repete',
   semanal: 'Toda semana',
   quinzenal: 'A cada 15 dias',
+  mensal: 'Todo mês',
   bimestral: 'A cada 2 meses'
 };
 
@@ -388,12 +389,12 @@ function ocorreEm(c, data) {
   if (c.repete === 'nao') return data === c.data;
   if (c.repete === 'semanal') return c.diasSemana.includes(diaDaSemana(data));
   if (c.repete === 'quinzenal') return (numeroDoDia(data) - numeroDoDia(c.data)) % 14 === 0;
-  // A cada 2 meses, no mesmo dia. Se o mês for mais curto, vale o último dia.
+  // Todo mês ou a cada 2 meses, no mesmo dia. Se o mês for mais curto, vale o último dia.
   const [ano, mes, dia] = data.split('-').map(Number);
   const [ano0, mes0, dia0] = c.data.split('-').map(Number);
   const meses = (ano - ano0) * 12 + (mes - mes0);
   const ultimoDia = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
-  return meses % 2 === 0 && dia === Math.min(dia0, ultimoDia);
+  return meses % (c.repete === 'mensal' ? 1 : 2) === 0 && dia === Math.min(dia0, ultimoDia);
 }
 
 function foiPulado(c, data) {

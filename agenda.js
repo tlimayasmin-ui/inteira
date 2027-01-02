@@ -7,9 +7,9 @@ const LETRAS_SEMANA = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
 function telaAgenda() {
   return [
     cabecalho('Tudo o que está marcado', 'Agenda', false),
-    criar('div', { classe: 'colunas' },
-      criar('div', { classe: 'coluna' }, cartaoMes(), comClasse(cartaoLivres(), 'ordem-foco'), comClasse(cartaoGoogleAgenda(), 'ordem-humor')),
-      criar('div', { classe: 'coluna' }, cartaoSemana()))
+    // No iPad, a semana vem em cima, na largura toda. No celular, o mês vem primeiro.
+    criar('div', { classe: 'grade' }, cartaoMes(), comClasse(cartaoSemana(), 'largo'),
+      criar('div', { classe: 'coluna' }, cartaoLivres(), cartaoGoogleAgenda()))
   ];
 }
 
@@ -119,23 +119,37 @@ function cartaoSemana() {
   const fim = dias[6];
   const titulo = 'Semana de ' + Number(inicio.slice(8)) + (mesDe(inicio) !== mesDe(fim) ? ' de ' + MESES[Number(inicio.slice(5, 7)) - 1] : '') +
     ' a ' + Number(fim.slice(8)) + ' de ' + MESES[Number(fim.slice(5, 7)) - 1];
-  return criar('section', { classe: 'cartao' },
+  // Ao trocar de semana, abre em hoje (se for a semana atual) ou na segunda-feira.
+  const mudar = quantos => {
+    const outra = somarDias(inicio, quantos);
+    abrirDia(inicioDaSemana(hoje()) === outra ? hoje() : outra);
+  };
+  const colunas = dias.map(d => colunaDoDia(d, itens.get(d)));
+  const semana = criar('div', { classe: 'semana', tabindex: '0', role: 'group', 'aria-label': titulo }, colunas);
+  // No celular as colunas passam para o lado: começa no dia escolhido.
+  setTimeout(() => { semana.scrollLeft = colunas[dias.indexOf(diaAberto)].offsetLeft; }, 0);
+  return criar('section', { classe: 'cartao cartao-semana', id: 'semana' },
     criar('div', { classe: 'titulo-cartao' },
-      botaoIcone('voltar', 'Semana anterior', () => abrirDia(somarDias(diaAberto, -7))),
-      criar('h2', { texto: titulo }),
-      botaoIcone('avancar', 'Próxima semana', () => abrirDia(somarDias(diaAberto, 7)))),
-    dias.map(d => criar('div', { classe: 'dia-semana' + (d === diaAberto ? ' dia-escolhido' : '') },
-      criar('div', { classe: 'nome-dia' + (d === hoje() ? ' forte' : '') }, criar('span', { texto: DIAS_SEMANA[diaDaSemana(d)].slice(0, 3) }),
-        criar('b', { texto: Number(d.slice(8)) })),
-      criar('div', { classe: 'agenda cresce' },
-        itens.get(d).length ? itens.get(d).map(linhaDaSemana) : criar('span', { classe: 'detalhe', texto: 'Livre' })))),
-    inicioDaSemana(hoje()) !== inicio ? botao('Voltar para hoje', 'link', () => abrirDia(hoje())) : null,
-    botao('Novo compromisso', 'suave', () => formularioCompromisso(null, 'compromisso', diaAberto)));
+      botaoIcone('voltar', 'Semana anterior', () => mudar(-7)),
+      criar('h2', { classe: 'centro', 'aria-live': 'polite', texto: titulo }),
+      botaoIcone('avancar', 'Próxima semana', () => mudar(7))),
+    semana,
+    criar('div', { classe: 'acoes-semana' },
+      botao('Novo compromisso', 'suave', () => formularioCompromisso(null, 'compromisso', diaAberto)),
+      inicioDaSemana(hoje()) !== inicio ? botao('Voltar para hoje', 'link', () => abrirDia(hoje())) : null));
 }
 
-function linhaDaSemana(item) {
-  const partes = [criar('span', { texto: item.nome }),
-    item.inicio ? criar('span', { classe: 'bloco-fim', texto: horaCurta(item.inicio) + (item.fim ? ' às ' + horaCurta(item.fim) : '') }) : null];
+function colunaDoDia(d, itens) {
+  return criar('div', { classe: 'coluna-dia' + (d === diaAberto ? ' dia-escolhido' : '') },
+    criar('button', { type: 'button', classe: 'nome-dia' + (d === hoje() ? ' eh-hoje' : ''), 'aria-pressed': String(d === diaAberto),
+      'aria-label': dataPorExtenso(d), aoClicar: () => abrirDia(d) },
+      criar('span', { texto: DIAS_SEMANA[diaDaSemana(d)].slice(0, 3) }), criar('b', { texto: Number(d.slice(8)) })),
+    itens.length ? itens.map(blocoDaSemana) : criar('span', { classe: 'detalhe centro', texto: 'Livre' }));
+}
+
+function blocoDaSemana(item) {
+  const horario = item.inicio ? horaCurta(item.inicio) + (item.fim ? ' às ' + horaCurta(item.fim) : '') : item.diaTodo ? 'Dia todo' : '';
+  const partes = [horario ? criar('span', { classe: 'bloco-fim', texto: horario }) : null, criar('span', { texto: item.nome })];
   const classe = 'bloco cor-' + item.cor;
   return item.abrir ? criar('button', { type: 'button', classe, aoClicar: item.abrir }, partes) : criar('div', { classe }, partes);
 }

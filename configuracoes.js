@@ -39,8 +39,8 @@ function telaBoasVindas(passo) {
   }
   return montar(
     criar('h1', { texto: 'Tudo pronto', tabindex: '-1' }),
-    criar('p', { texto: 'Se quiser, comece pela sua manhã: os pequenos passos que você faz ao acordar. Um ou dois já bastam.' }),
-    botao('Montar minha manhã', 'principal', () => terminar('config-manha')),
+    criar('p', { texto: 'Se quiser, comece pela sua primeira hora do dia: os pequenos passos que você faz ao acordar. Um ou dois já bastam.' }),
+    botao('Montar minha primeira hora', 'principal', () => terminar('config-manha')),
     botao('Ir para o Hoje', 'suave', () => terminar()));
 }
 
@@ -110,7 +110,7 @@ function configVoce() {
 function configManha() {
   const itens = itensDaManha();
   const novo = criar('input', { type: 'text', maxlength: 120, placeholder: 'Ex.: tomar água',
-    'aria-label': 'Novo item da manhã', autocomplete: 'off' });
+    'aria-label': 'Novo item da primeira hora', autocomplete: 'off' });
   const trocar = (i, j) => {
     // Troca de lugar e renumera os que mudaram.
     const ordem = itens.slice();
@@ -118,13 +118,13 @@ function configManha() {
     ordem.forEach((item, n) => { if (item.ordem !== n) salvarRegistro('itensManha', { id: item.id, ordem: n }); });
     desenhar();
   };
-  const c = cartao('Minha manhã', null,
+  const c = cartao('Minha primeira hora do dia', null,
     itens.length ? itens.map((item, i) => criar('div', { classe: 'linha-lista' },
       criar('button', { type: 'button', classe: 'texto-lista', texto: item.nome,
         'aria-label': 'Editar: ' + item.nome, aoClicar: () => formularioItemManha(item) }),
       i > 0 ? botaoIcone('subir', 'Subir: ' + item.nome, () => trocar(i, i - 1)) : null,
       i < itens.length - 1 ? botaoIcone('descer', 'Descer: ' + item.nome, () => trocar(i, i + 1)) : null))
-      : vazio('Nada por aqui ainda. Escreva o primeiro passo da sua manhã.'),
+      : vazio('Nada por aqui ainda. Escreva o primeiro passo do seu dia.'),
     criar('form', { classe: 'adicionar', aoEnviar: () => {
       if (!novo.value.trim()) return;
       salvarRegistro('itensManha', { nome: novo.value.trim(), ordem: itens.length ? itens[itens.length - 1].ordem + 1 : 0 });
@@ -138,7 +138,7 @@ function configManha() {
 function formularioItemManha(item) {
   const nome = criar('input', { type: 'text', maxlength: 120, value: item.nome, autocomplete: 'off' });
   abrirFormulario({
-    titulo: 'Editar item da manhã',
+    titulo: 'Editar item da primeira hora',
     campos: [campo('Nome', nome)],
     salvar: () => {
       if (!nome.value.trim()) return 'Escreva o nome do item.';

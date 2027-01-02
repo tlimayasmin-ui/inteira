@@ -44,7 +44,7 @@ function avisoDeMedida(data) {
   return faixa;
 }
 
-/* ---------- Minha manhã ---------- */
+/* ---------- Minha primeira hora do dia ---------- */
 
 function itensDaManha() {
   return listar('itensManha').sort((a, b) => a.ordem - b.ordem);
@@ -53,9 +53,9 @@ function itensDaManha() {
 function cartaoManha(data) {
   const itens = itensDaManha();
   if (!itens.length) {
-    return cartao('Minha manhã', null,
-      vazio('Nada por aqui ainda. Que tal montar a sua manhã, um passo de cada vez?'),
-      botao('Montar minha manhã', 'suave', () => irPara('configuracoes', 'config-manha')));
+    return cartao('Minha primeira hora do dia', null,
+      vazio('Nada por aqui ainda. Que tal montar a sua primeira hora, um passo de cada vez?'),
+      botao('Montar minha primeira hora', 'suave', () => irPara('configuracoes', 'config-manha')));
   }
   const contagem = criar('span', { classe: 'detalhe' });
   const barra = criar('div', { classe: 'barra-cheia' });
@@ -65,7 +65,7 @@ function cartaoManha(data) {
     barra.style.width = Math.round(feitos / itens.length * 100) + '%';
   };
   atualizar();
-  return cartao('Minha manhã', contagem,
+  return cartao('Minha primeira hora do dia', contagem,
     criar('div', { classe: 'barra', 'aria-hidden': 'true' }, barra),
     itens.map(i => linhaMarcar(i.nome, estaMarcado('manha', data, i.id), feito => {
       salvarMarca('manha', data, i.id, feito);
@@ -76,33 +76,28 @@ function cartaoManha(data) {
 /* ---------- Agenda do dia ---------- */
 
 function cartaoAgenda(data) {
-  const todos = compromissosDoDia(data);
-  const visiveis = todos.filter(c => !foiPulado(c, data));
-  const pulados = todos.length - visiveis.length;
-  const consultas = areasAtivas().includes('saude') ? listar('consultas').filter(c => c.data === data && c.status === 'agendada') : [];
-  const linhas = [...visiveis.map(c => ({ inicio: c.inicio, el: linhaAgenda(c, data) })),
-    ...consultas.map(c => ({ inicio: c.hora, el: linhaDoDia(c.hora, '', 'saude', nomeDaConsulta(c), () => formularioConsulta(c)) }))]
-    .sort((a, b) => a.inicio.localeCompare(b.inicio));
+  const puladosHoje = compromissosDoDia(data).filter(c => foiPulado(c, data));
+  const pulados = puladosHoje.length;
+  // O mesmo que aparece na Agenda. Lembretes e contas ficam em "Para não esquecer", logo abaixo.
+  const itens = itensDosDias([data]).get(data).filter(i => !['lembrete', 'conta', 'estudo'].includes(i.tipo));
   return cartao('Agenda do dia', botaoMais('Novo compromisso', () => formularioCompromisso(null, 'compromisso')),
-    linhas.length
-      ? criar('div', { classe: 'agenda' }, linhas.map(l => l.el))
+    itens.length
+      ? criar('div', { classe: 'agenda' }, itens.map(linhaDoDia))
       : vazio('Nenhum compromisso hoje. O dia é seu.'),
     pulados ? botao(pulados === 1 ? 'Mostrar 1 pulado hoje' : 'Mostrar ' + pulados + ' pulados hoje', 'link', () => {
-      todos.filter(c => foiPulado(c, data)).forEach(c => salvarMarca('pular', data, c.id, false));
+      puladosHoje.forEach(c => salvarMarca('pular', data, c.id, false));
       desenhar();
-    }) : null);
+    }) : null,
+    botao('Ver a semana', 'link', () => { diaAberto = data; irPara('agenda', 'semana'); }));
 }
 
-function linhaAgenda(c, data) {
-  const trabalho = c.tipo === 'trabalho';
-  return linhaDoDia(c.inicio, c.fim, trabalho ? 'trabalho bloco-alto' : corDaArea(c.area), trabalho ? 'Trabalho' : c.titulo, () => opcoesDoCompromisso(c, data));
-}
-
-function linhaDoDia(inicio, fim, cor, nome, acao) {
+function linhaDoDia(item) {
+  const partes = [criar('span', { texto: item.nome }),
+    item.fim ? criar('span', { classe: 'bloco-fim', texto: 'até ' + horaCurta(item.fim) }) : null];
+  const classe = 'bloco cor-' + item.cor + (item.tipo === 'trabalho' ? ' bloco-alto' : '');
   return criar('div', { classe: 'linha-agenda' },
-    criar('span', { classe: 'hora', texto: inicio ? horaCurta(inicio) : 'Dia todo' }),
-    criar('button', { type: 'button', classe: 'bloco cor-' + cor, aoClicar: acao }, criar('span', { texto: nome }),
-      fim ? criar('span', { classe: 'bloco-fim', texto: 'até ' + horaCurta(fim) }) : null));
+    criar('span', { classe: 'hora', texto: item.inicio ? horaCurta(item.inicio) : item.tipo === 'treino' ? '' : 'Dia todo' }),
+    item.abrir ? criar('button', { type: 'button', classe, aoClicar: item.abrir }, partes) : criar('div', { classe }, partes));
 }
 
 function opcoesDoCompromisso(c, data) {
@@ -252,11 +247,22 @@ function cartaoHumor(data) {
 
 /* ---------- Formulário de compromisso e de bloco de trabalho ---------- */
 
+// "Todos os dias" e "Segunda a sexta" são guardados como repetição semanal, com os dias já escolhidos.
+const DIAS_PRONTOS = { diario: [1, 2, 3, 4, 5, 6, 0], uteis: [1, 2, 3, 4, 5] };
+const OPCOES_REPETIR = { nao: REPETICOES.nao, diario: 'Todos os dias', uteis: 'Dias da semana (segunda a sexta)',
+  semanal: 'Toda semana, nos dias que eu escolher', quinzenal: REPETICOES.quinzenal, mensal: REPETICOES.mensal, bimestral: REPETICOES.bimestral };
+
+function repeticaoNaTela(c) {
+  const pronto = c.repete === 'semanal' && Object.keys(DIAS_PRONTOS).find(k =>
+    DIAS_PRONTOS[k].length === c.diasSemana.length && DIAS_PRONTOS[k].every(d => c.diasSemana.includes(d)));
+  return pronto || c.repete;
+}
+
 function formularioCompromisso(c, tipo, dia) {
   const trabalho = tipo === 'trabalho';
   const titulo = criar('input', { type: 'text', maxlength: 120, value: c ? c.titulo : '', autocomplete: 'off' });
   const area = lista(AREAS_COMPROMISSO, c ? c.area : 'pessoal');
-  const repete = lista(REPETICOES, c ? c.repete : (trabalho ? 'semanal' : 'nao'));
+  const repete = lista(OPCOES_REPETIR, trabalho ? 'semanal' : c ? repeticaoNaTela(c) : 'nao');
   const data = criar('input', { type: 'date', value: c ? c.data : dia || hoje() });
   const inicio = criar('input', { type: 'time', value: c ? c.inicio : '' });
   const fim = criar('input', { type: 'time', value: c ? c.fim : '' });
@@ -277,7 +283,7 @@ function formularioCompromisso(c, tipo, dia) {
   const ajustar = () => {
     campoDias.hidden = repete.value !== 'semanal';
     campoData.firstChild.textContent = repete.value === 'nao' ? 'Data'
-      : repete.value === 'semanal' ? 'A partir de' : 'Primeira data';
+      : repete.value === 'semanal' || DIAS_PRONTOS[repete.value] ? 'A partir de' : 'Primeira data';
   };
   repete.addEventListener('change', ajustar);
   ajustar();
@@ -299,7 +305,8 @@ function formularioCompromisso(c, tipo, dia) {
       trabalho ? null : campo('Quando lembrar do preparo', preparoDias)
     ],
     salvar: () => {
-      const escolhidos = dias.filter(x => x.caixa.checked).map(x => x.d);
+      const escolhidos = DIAS_PRONTOS[repete.value] || dias.filter(x => x.caixa.checked).map(x => x.d);
+      const comoRepete = DIAS_PRONTOS[repete.value] ? 'semanal' : repete.value;
       if (!trabalho && !titulo.value.trim()) return 'Escreva o que é o compromisso.';
       if (repete.value === 'semanal' && !escolhidos.length) return 'Escolha pelo menos um dia da semana.';
       if (!ehData(data.value)) return 'Escolha a data.';
@@ -308,8 +315,8 @@ function formularioCompromisso(c, tipo, dia) {
       if (fim.value && fim.value <= inicio.value) return 'A hora em que termina precisa ser depois do começo.';
       salvarRegistro('compromissos', {
         id: c ? c.id : undefined, tipo, titulo: trabalho ? '' : titulo.value.trim(),
-        area: trabalho ? 'trabalho' : area.value, repete: repete.value,
-        diasSemana: repete.value === 'semanal' ? escolhidos : [], data: data.value,
+        area: trabalho ? 'trabalho' : area.value, repete: comoRepete,
+        diasSemana: comoRepete === 'semanal' ? [...escolhidos] : [], data: data.value,
         inicio: inicio.value.slice(0, 5), fim: fim.value.slice(0, 5),
         preparoTexto: trabalho ? '' : preparo.value.trim(), preparoDias: Number(preparoDias.value)
       });
