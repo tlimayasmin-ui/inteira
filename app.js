@@ -193,7 +193,7 @@ function mostrarPartes(partes) {
 
 /* ---------- Versão nova ---------- */
 // A cada publicação, aumentar este número aqui e em servico.js.
-const VERSAO_APP = 8;
+const VERSAO_APP = 9;
 let temVersaoNova = false;
 
 function faixaDeVersaoNova() {
@@ -263,10 +263,13 @@ window.addEventListener('hashchange', abrirTela);
 document.addEventListener('visibilitychange', atualizarSeMudou);
 setInterval(atualizarSeMudou, 60000);
 window.addEventListener('pagehide', () => salvarPaginaAgora());
+window.addEventListener('pageshow', conferirTrocaDeConta);
+document.addEventListener('visibilitychange', conferirTrocaDeConta);
 prepararGoogle();
 
 // Se o app estiver aberto em outra aba, pega o que mudou lá.
 window.addEventListener('storage', e => {
+  if (conferirTrocaDeConta()) return;
   if (e.key !== CHAVE_DADOS && e.key !== null) return;
   carregarDados();
   if (!estaOcupada()) desenhar();

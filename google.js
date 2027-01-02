@@ -35,7 +35,37 @@ function guardar(chave, valor) {
 function lerConta() {
   try { return JSON.parse(lerGuardado(CHAVE_CONTA)); } catch (erro) { return null; }
 }
-function conectado() { return Boolean(autorizacao && Date.now() < autorizacao.ate); }
+function idDaConta() { return (lerConta() || {}).id || ''; }
+// A autorização só vale para a conta dona dos dados deste aparelho.
+function conectado() { return Boolean(autorizacao && Date.now() < autorizacao.ate && autorizacao.conta && autorizacao.conta === idDaConta()); }
+
+/* ---------- Duas abas abertas ---------- */
+// Se a conta mudar em outra aba, esta aba não pode gravar nem enviar mais nada: ela recarrega do zero.
+
+let contaDaTela = idDaConta();
+let recarregando = false;
+
+function contaMudou() { return Boolean(contaDaTela) && contaDaTela !== idDaConta(); }
+
+// Devolve verdadeiro se a conta mudou e a aba vai recarregar.
+function conferirTrocaDeConta() {
+  if (!contaMudou()) {
+    contaDaTela = idDaConta(); // de "sem conta" para "com conta", os dados são os mesmos
+    return false;
+  }
+  autorizacao = null;
+  if (!recarregando) {
+    recarregando = true;
+    location.reload();
+  }
+  return true;
+}
+
+// Usada no meio da sincronização, que demora: para tudo se a conta mudou nesse tempo.
+function exigirMesmaConta() {
+  if (autorizacao && autorizacao.conta && autorizacao.conta !== idDaConta()) autorizacao = null;
+  if (!autorizacao) throw erroAmigavel('A conta mudou. Nada foi enviado.');
+}
 function podeUsarGoogle() { return Boolean(ID_CLIENTE_GOOGLE) && location.protocol.startsWith('http'); }
 
 /* ---------- Entrar ---------- */
@@ -109,6 +139,8 @@ async function conferirConta() {
     avisarSituacao(textoDoErro(erro));
     return;
   }
+  if (!autorizacao) return;
+  autorizacao.conta = pessoa.permissionId;
   const conta = lerConta();
   if (conta && conta.id === pessoa.permissionId) { sincronizar(); return; }
   if (conta) {
@@ -138,7 +170,9 @@ async function conferirConta() {
         avisarSituacao('Não consegui fazer a cópia de segurança, então não sincronizei. Exporte um backup e tente de novo.');
         return;
       }
+      if (lerConta() && idDaConta() !== pessoa.permissionId) { conferirTrocaDeConta(); return; } // entraram com outra conta em outra aba
       guardar(CHAVE_CONTA, JSON.stringify({ id: pessoa.permissionId, email: pessoa.emailAddress }));
+      contaDaTela = pessoa.permissionId;
       sincronizar();
     }),
     temDados ? botao('Exportar backup antes', 'suave', exportarBackup) : null,
@@ -154,6 +188,7 @@ async function conferirConta() {
 
 async function pedir(endereco, opcoes) {
   const o = opcoes || {};
+  if (autorizacao && autorizacao.conta) exigirMesmaConta();
   const resposta = await fetch(endereco, { ...o, headers: { ...o.headers, Authorization: 'Bearer ' + (autorizacao ? autorizacao.chave : '') } });
   if (resposta.ok) return resposta;
   if (resposta.status === 401) autorizacao = null;
@@ -227,6 +262,7 @@ async function sincronizar() {
   let mudou = false;
   try {
     mudou = await trocarDados();
+    exigirMesmaConta();
     guardar(CHAVE_SINCRONIZADO, new Date().toISOString());
     if (await trocarFotos()) mudou = true;
     if (lerConfig('agendaGoogle', false) && autorizacao && autorizacao.agenda) {
@@ -253,6 +289,7 @@ async function trocarDados(tentativa) {
   let precisaEnviar = arquivos.length !== 1;
   for (const arquivo of arquivos) {
     const lido = lerBackup(await (await pedir(DRIVE + '/' + arquivo.id + '?alt=media')).text());
+    exigirMesmaConta();
     if (lido.erro) {
       throw erroAmigavel(lido.erro.includes('mais nova') ? 'O outro aparelho está com uma versão mais nova do app. Feche e abra o app aqui para atualizar.'
         : 'O arquivo do Drive está com problema. Não mudei nada nele nem aqui.');
@@ -262,6 +299,7 @@ async function trocarDados(tentativa) {
     naoEntendidos.push(lido.recusados);
   }
   if (precisaEnviar) {
+    exigirMesmaConta();
     // Se outro aparelho enviou neste meio tempo, começa de novo.
     if (arquivos.length && vez < 3) {
       const agora = await (await pedir(DRIVE + '/' + arquivos[0].id + '?fields=version')).json();
@@ -312,7 +350,11 @@ async function trocarFotos() {
     await criarNoDrive({ name: 'foto-' + f.id + '.jpg', parents: [pasta], appProperties: { inteira: 'foto', foto: f.id } }, 'image/jpeg', await lerFoto(f.id));
   }
   const baixar = fotos.filter(f => !aqui.has(f.id) && la.has(f.id));
-  for (const f of baixar) await guardarFoto(f.id, await (await pedir(DRIVE + '/' + la.get(f.id) + '?alt=media')).blob());
+  for (const f of baixar) {
+    const imagem = await (await pedir(DRIVE + '/' + la.get(f.id) + '?alt=media')).blob();
+    exigirMesmaConta();
+    await guardarFoto(f.id, imagem);
+  }
   return baixar.length > 0;
 }
 
@@ -342,6 +384,7 @@ async function buscarAgendaGoogle() {
       pagina = lido.nextPageToken;
     } while (pagina);
   }
+  exigirMesmaConta();
   guardar(CHAVE_AGENDA, JSON.stringify({ de, ate, eventos: [...eventos.values()] }));
 }
 
@@ -443,6 +486,7 @@ async function limparAparelho() {
     return false;
   }
   autorizacao = null;
+  contaDaTela = '';
   problemaSincronizar = '';
   carregarDados();
   return true;

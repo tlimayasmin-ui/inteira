@@ -269,6 +269,7 @@ function carregarDados() {
 
 // "doDrive" é verdadeiro quando a mudança veio da sincronização e não precisa ser enviada de volta.
 function gravarDados(doDrive) {
+  if (conferirTrocaDeConta()) return false; // outra pessoa entrou em outra aba
   try {
     localStorage.setItem(CHAVE_DADOS, JSON.stringify(dados));
     if (!doDrive) agendarSincronizacao();
